@@ -1,0 +1,63 @@
+{
+  "_설명": "이 파일을 config/settings.json으로 복사해 <...> 자리를 채운다. 경로는 절대 경로이거나 저장소 최상위 기준 상대 경로. 비밀값·공개 주소는 두지 않는다(서버 접속 정보는 local_tools.inventory 모듈이 읽는다).",
+  "version": "h15b",
+  "release": {
+    "graph_sha256": "9f3a5db630064c4d1e811048fb067de20b7ec3d4f98e5b188bc0ac3c98631716"
+  },
+  "model": {
+    "name": "qwen3.8:27b-q4_K_M",
+    "blob": "sha256-f5f1dd8920d417aac2718b0bda3403da274301efdd6760b4f0f4b864ff2ad57d",
+    "build": "b1-b1b770d",
+    "server_sha256": "3e4197987baa729715c444fd7b09af57650580fc2e199f076b7d442245a6aa5f",
+    "context_tokens": 65536,
+    "threads": 8,
+    "speculative": [
+      "--spec-type",
+      "draft-mtp",
+      "--spec-draft-n-max",
+      "3"
+    ],
+    "gpu_need_mib": 21300,
+    "gpu_margin_mib": 1000
+  },
+  "remote": {
+    "root": "/var/tmp/<서버의 운영 폴더 — 모델 GGUF는 models/blobs/ 아래>",
+    "llama_build": "/var/tmp/<llama.cpp 빌드 폴더 — build/bin/llama-server>",
+    "uid": "<서버 계정 UID(숫자)>",
+    "port": 18721,
+    "guard_name": "operating_guard_h15b.py"
+  },
+  "gpus": {
+    "0": "<nvidia-smi -L 의 GPU UUID>",
+    "1": "<GPU UUID>"
+  },
+  "service": {
+    "local_port": 8765,
+    "queue": {
+      "lanes": 1,
+      "limit": 20,
+      "seconds": 300
+    },
+    "turn_seconds": 30,
+    "max_model_calls": 3,
+    "max_question_chars": 2000,
+    "conversation_limit_turns": 30,
+    "records": false
+  },
+  "neo4j": {
+    "source": "<Neo4j Community 5.26 설치 폴더 — 읽기만>",
+    "home": "<운영 전용 사본을 만들 폴더(영문 경로)>",
+    "java": "<Java 21 java.exe 경로>",
+    "bolt_port": 7688,
+    "http_port": 7475
+  },
+  "state_dir": "runtime",
+  "local_tools": {
+    "python": "<Python 3.12 python.exe 경로>",
+    "node": "<node.exe 경로 — 쓰지 않으면 그대로>",
+    "inventory": "<서버 접속 모듈 .py 경로 — README의 서버 접속 모듈 참고>",
+    "cloudflared": "<cloudflared.exe 경로 — 공개 주소가 필요할 때만>",
+    "cloudflared_sha256": "f096265ec2fcbe9bb6e2d64268db167ced3fcbb83d894bdb9e2fcdb26f2ea7e2",
+    "official_pdf": "<2026년도 교육과정(컴퓨터공학과).pdf 경로 — sha256이 release/profile.json과 같아야 함>"
+  }
+}

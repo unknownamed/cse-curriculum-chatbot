@@ -1,0 +1,9 @@
+{
+  "version": "h15b",
+  "root": ".",
+  "pins": "pins.json",
+  "pins_sha256": "386452f00b2a9a0e18b9cdc36c56d5b4b8e969a4e4ba0966b7254d995100ac61",
+  "graph_path": "graph/graph_v2.private.json",
+  "graph_sha256": "9f3a5db630064c4d1e811048fb067de20b7ec3d4f98e5b188bc0ac3c98631716",
+  "profile": "profile.json"
+}
