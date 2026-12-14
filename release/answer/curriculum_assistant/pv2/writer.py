@@ -209,6 +209,9 @@ def check(answer, question, user, known=''):
     asked = {Decimal(n) for n in _NUMBER.findall(question)}
     if asked & _evidence_numbers(user) & {Decimal(n) for n in answer_numbers}: made.add(0.0)
     nums = [n for n in nums if round(float(n), 6) not in made]
+    if nums:   # [cons_20261211h15d P230 ①] 답에 이름이 나온 근거 표 행들의 같은 칸 값의 합(경영학의이해·현대생활과세금 → 학점 3+3 = 6, 피연산자를 답에 적지 않음)
+        made_rows = record_sums(answer, user, question)
+        nums = [n for n in nums if Decimal(n) not in made_rows]
     if nums:   # [cons_20261203h9 P215] 답에 적은 식(18 + 15 + 9 = 42)의 결과: 피연산자가 모두 근거·질문의 수(또는 앞 식의 결과)이고 계산이 맞을 때만
         ok = _written_arithmetic(text, known_values)
         nums = [n for n in nums if Decimal(n) not in ok]
@@ -349,6 +352,66 @@ def _evidence_numbers(x):
     if isinstance(x, dict): return {n for k, v in x.items() if k not in _ASKED_KEYS and '학생이 말한' not in str(k) for n in _evidence_numbers(v)}
     if isinstance(x, list): return {n for v in x for n in _evidence_numbers(v)}
     return {Decimal(n) for n in _NUMBER.findall(str(x))} if x is not None else set()
+
+
+_FIELD_NUM = re.compile(r'\s*(\d+(?:\.\d+)?)\s*(?:학점|시간|시수|주|회|점)?\s*')
+_NORM = lambda s: re.sub(r'[^0-9A-Za-z가-힣]+', '', str(s)).upper()
+
+
+def _name_records(user):
+    """[cons_20261211h15d P230] 작성 입력 근거의 표 행 가운데 이름 칸('…명' — 과목명·영문명 등)이 있는 행 → {(칸, 이름 묶음): 그 칸의 수 값 집합}.
+    수 값은 숫자이거나 '3시간'·'3학점'처럼 숫자 하나에 단위만 붙은 글. 사용자 글 칸은 보지 않는다."""
+    out = {}
+
+    def walk(x):
+        if isinstance(x, dict):
+            names = frozenset(_NORM(v) for k, v in x.items() if isinstance(k, str) and k.endswith('명') and isinstance(v, str) and len(_NORM(v)) >= 2)
+            if names:
+                for k, v in x.items():
+                    if isinstance(v, bool): continue
+                    if isinstance(v, (int, float)): val = Decimal(str(v))
+                    elif isinstance(v, str) and _FIELD_NUM.fullmatch(v): val = Decimal(_FIELD_NUM.fullmatch(v).group(1))
+                    else: continue
+                    out.setdefault((k, names), set()).add(val)
+            for k, v in x.items():
+                if k not in _ASKED_KEYS: walk(v)
+        elif isinstance(x, list):
+            for v in x: walk(v)
+    walk(user)
+    return out
+
+
+def _mentioned(text, names_all):
+    """글에 나온 이름 묶음. 더 긴 이름 안에만 들어 있는 짧은 이름(고급자료구조 속 자료구조)은 나온 것으로 세지 않는다."""
+    flat = _NORM(text)
+    hit = {nm for nm in names_all if nm in flat}
+    left = {}
+    for nm in hit:
+        n = flat.count(nm) - sum(flat.count(o) * o.count(nm) for o in hit if o != nm and nm in o)
+        left[nm] = n > 0
+    return {nm for nm, ok in left.items() if ok}
+
+
+def record_sums(answer, user, question=''):
+    """[cons_20261211h15d P230 ①] 답(전체와 문장마다)에 이름이 나온 근거 표 행이 둘 이상이면, 같은 칸 값의 합.
+    답이 나열한 과목의 학점·시수 합(6학점·7시수)을 피연산자 없이 적은 것은 근거에서 계산한 값이다(HOLDOUT11:L229·L334, HOLDOUT15:L137, HOLDOUT14:L276).
+    질문이 이름을 대고 답은 '두 과목'으로만 받은 합(외부 FIELD-T-041 '두 과목 모두 3학점이므로 총 6학점')도 — 질문에 나온 이름도 함께 본다.
+    고른 행이 질문에 맞는지는 이 검사가 보지 않는다(식으로 적은 합과 같은 기준). 값이 둘 이상 갈리는 행은 쓰지 않는다."""
+    recs = {key: next(iter(v)) for key, v in _name_records(user).items() if len(v) == 1}
+    if not recs: return set()
+    names_all = {nm for _k, names in recs for nm in names}
+    out = set()
+    asked = _mentioned(question, names_all) if question else set()
+    for seg in [answer] + [s for s in re.split(r'(?<=[.!?。])\s+|\n+', answer) if s.strip()]:
+        said = _mentioned(seg, names_all) | asked
+        if len(said) < 2: continue
+        by_field = {}
+        for (field, names), val in recs.items():
+            if names & said:
+                by_field.setdefault(field, {})[names] = val
+        for field, rows in by_field.items():
+            if len(rows) >= 2: out.add(sum(rows.values()))
+    return out
 
 
 def _input_names(user):

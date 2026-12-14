@@ -17,6 +17,7 @@
                                 작성 입력에 그 기준값이 없으면(작성 모델이 알 수 없었음) 보지 않는다.
 한도 NAME_LIST_MIN·OVERLAP_CHARS는 저장된 실제 답(pv76 개발 964·운영 11-21 이후)으로 정했다 — consolidation_20261124/48_S5S6_구현기록.md."""
 from decimal import Decimal, InvalidOperation
+import itertools
 import json
 import re
 
@@ -152,6 +153,13 @@ def _confirmed(kg, answer, user, ix):
     # 학생 학점과 답에 함께 쓴 근거 값의 차이(예: 44학점 − 인정 상한 42학점 = 초과 2학점)는 근거에서 계산한 값이다
     used = _credits(answer) & (evidence | row_values)
     row_values = row_values | {abs(s - x) for s in students for x in used}
+    # [cons_20261211h15d P230 ②] 학생이 말한 학점(비교 행의 값)끼리 2~3개의 합(기초 9 + 균형 12 + 잔여 15 = 36)과, 그 합과 답에 함께 쓴 근거 값의 차(36 − 34 = 2)도
+    # 계산한 값이다(HOLDOUT9:L017이 CONFIRMED_VALUE_MISMATCH로 숨겨짐; g7 F46과 같은 원칙). 비교 행이 아닌 질문 속 수(과목 학점 2·개수 등)는 합하지 않는다 —
+    # '교양 39학점 + 2학점 과목 두 개'에 39 + 2 = 41로 답한 틀린 답(HOLDOUT11:L193)은 그대로 막는다. 차는 근거 값 전체가 아니라 답이 쓴 값과만.
+    sums = {sum(c) for k in (2, 3) for c in itertools.combinations(sorted(v for v in students if v is not None), k)}
+    row_values = row_values | sums | {abs(t - x) for t in sums for x in used}
+    # [cons_20261211h15d P230 ①] 답에 이름이 나온 근거 표 행들의 같은 칸 값의 합(writer.record_sums)
+    row_values = row_values | writer.record_sums(answer, user, str(user.get('질문') or ''))
     for sentence in _sentences(answer):
         fs = _flat(sentence)
         if not (any(lab in fs for lab in labels) or students & _numbers(sentence)):
@@ -162,6 +170,9 @@ def _confirmed(kg, answer, user, ix):
                 allowed.add(value)
                 allowed |= {Decimal(x['value']) for x in ix['reps'].get(rid, ())}
         allowed |= {c for name, c in course_credits if name in fs}   # [cons_20261202h4 P194] 그 문장에 이름이 나온 근거 과목의 학점(opall_6b936b8a_01 '테니스는 1학점')
+        # [cons_20261211h15d P230] 학생 학점과, 이 문장에 허용 값으로 쓴 기준값(19쪽 경과조치 값처럼 근거에 'N학점' 꼴이 아닌 값 포함)의 차 —
+        # '41학점 … 경과조치 기준(전공선택 48학점)까지 7학점'(외부 CL-T-07). 위의 차(used)는 근거의 'N학점' 꼴 값과만 셈.
+        allowed |= {abs(s - x) for s in students if s is not None for x in _credits(sentence) & allowed}
         wrong = sorted(format(n, 'f') for n in _credits(sentence) - allowed)
         if wrong:
             mismatch.append({'값': wrong, '문장': sentence.strip()[:120]})
