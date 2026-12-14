@@ -2,7 +2,7 @@
   "version": "h15b2",
   "root": ".",
   "pins": "pins.json",
-  "pins_sha256": "a44be3e019e89aa8fc91e9c2a5704c915f8f315e44ee83ab76d508c01f99a8f3",
+  "pins_sha256": "57dd27d8361d121d9e9164b1f50d5298ca8dbc34a8e705dcf8cf32675835ef3d",
   "graph_path": "graph/graph_v2.private.json",
   "graph_sha256": "9f3a5db630064c4d1e811048fb067de20b7ec3d4f98e5b188bc0ac3c98631716",
   "profile": "profile.json"
