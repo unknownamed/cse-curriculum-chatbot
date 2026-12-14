@@ -42,7 +42,7 @@
 | 응답 시간 (서버 처리) | 평균 7.6초 · 중앙값 7.3초 · 95% 12.4초 이내 (137턴) |
 | 긴 대화 | 앞 대화 20~29턴에서 평균 10.1초, 30턴까지 30초 초과 0 |
 | 동시 접속 | 한 번에 하나씩 처리하고 나머지는 줄 세움(최대 20명, 300초) — 5명 동시면 마지막 답 약 42초 |
-| 복구 | 웹 서비스가 죽으면 약 24초, 서버 모델이 죽으면 약 41초 안에 스스로 다시 준비 |
+| 복구 | 웹 서비스가 죽으면 약 24초, 서버 모델이 죽으면 약 41초 안에 스스로 다시 준비. 웹 서비스가 살아 있는데 응답이 멈추면 60초 뒤 그 서비스만 다시 띄움 |
 
 남은 대표 실패 유형은 줄임말을 과목으로 잇지 못하는 경우(예: "공수"), 한 대화창에 무관한 앞 대화가 섞일 때 학번 조건을 잘못 이어받는 경우입니다.
 
@@ -59,13 +59,14 @@ src/curriculum_ops/         운영 코드
   operating_service.py        웹 서버 + 줄 세우기 + 시간 상한 + 모델·Neo4j 연결
   remote_operating_guard.py   GPU 서버 쪽 감시자 — llama-server를 띄우고 죽으면 다시 띄움
   verify_operating.py         떠 있는 운영 확인(실제 질문 1개·답 복구·방문자 격리·대화 다시 열기)
+  web_watchdog.py             웹 멈춤 지킴이 — 웹이 60초 넘게 응답하지 않으면 그 서비스만 끝내 감시자가 다시 띄우게 함
   stop_operating.py, operating_status.py, operating_state.py, local_procs.py,
   neo4j_operating.py, delivery_recovery.py, public_display.py, common.py
 release/                    답을 만드는 고정 릴리스 — 파일마다 해시를 pins.json에 고정
   answer/                     답 만들기 패키지(고르기·확정·펼치기·작성·검사)
   serving/llama_client.py     llama-server 연결(SSH 채널, 흘려받기, 시간 상한)
   graph/graph_v2.private.json 지식그래프(온톨로지 기반 주장·값·원문 위치)
-  web/                        화면(대화 목록, 근거 그래프, 대기 표시)
+  web/                        화면(대화 목록, 근거 그래프, 대기 표시, 답의 굵게·목록 표시)
   profile.json, pins.json, release.json
 tests/test_offline.py       모델 없이 도는 시험
 ```
@@ -131,3 +132,8 @@ python operate.py verify --local
 코드는 MIT 라이선스입니다. `release/graph/`의 지식그래프는 국립창원대학교 2026학년도 컴퓨터공학과 교육과정 원문과 학사담당자 확인 답변에서 옮긴 학사 자료로, MIT 라이선스 대상이 아닙니다. 이 챗봇의 답은 안내용이며, 학사 결정은 학과·학사 담당 부서의 공지를 따라야 합니다.
 
 개발에는 Claude Code와 OpenAI Codex를 사용했습니다.
+
+## 바뀐 내용
+
+- **v1.1.0 (h15b2)**: 답에 쓰인 `**굵게**`와 `*` 목록을 화면에서 굵은 글씨·목록으로 보여 줍니다(답 글자와 복사·저장 내용은 그대로). 웹 멈춤 지킴이를 더했습니다. 답을 만드는 코드는 v1.0.0과 같은 글자라 답은 같습니다.
+- **v1.0.0 (h15b)**: 첫 공개.

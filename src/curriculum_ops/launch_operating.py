@@ -22,7 +22,9 @@ for port in (cfg['local_port'], cfg['neo4j']['bolt_port'], cfg['neo4j']['http_po
 python = str(Path(cfg['python'])); script = HERE / 'operating_supervisor.py'
 line = '"%s" -B -X utf8 "%s" --config "%s" --execute' % (python, script, config_path)
 pid = local_procs.launch_detached(line, HERE)
-launch = {'config': str(config_path), 'script': str(script), 'pid': pid, 'started_at': datetime.datetime.now().astimezone().isoformat(), 'method': 'WMI Win32_Process.Create (detached from this session)'}
+# 웹 멈춤 지킴이(web_watchdog.py): 서비스가 살아 있는데 웹이 60초 넘게 응답하지 않으면 그 서비스만 끝내 감시자가 다시 띄우게 한다
+watchdog_pid = local_procs.launch_detached('"%s" -B -X utf8 "%s" "%s"' % (python, HERE / 'web_watchdog.py', config_path), HERE)
+launch = {'config': str(config_path), 'script': str(script), 'pid': pid, 'web_watchdog_pid': watchdog_pid, 'started_at': datetime.datetime.now().astimezone().isoformat(), 'method': 'WMI Win32_Process.Create (detached from this session)'}
 (state / ('launch_%s.private.json' % time.strftime('%Y%m%d-%H%M%S'))).write_text(json.dumps(launch, ensure_ascii=False, indent=2), encoding='utf-8')
 print(json.dumps({'launched': True, 'supervisor_pid': pid, 'state_root': str(state)}, ensure_ascii=False), flush=True)
 wait = int(sys.argv[1]) if len(sys.argv) > 1 else 900

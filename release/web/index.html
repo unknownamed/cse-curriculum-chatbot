@@ -189,7 +189,7 @@ body.mono{--ink:#111111;--muted:#6B6B6B;--faint:#9A9A9A;--line:#E6E6E6;--soft:#F
 }
 /* 넓은 화면에서 목록이 보이면 머리 줄은 필요 없음(학교 마크·이름은 목록 위에) */
 @media (min-width:900px){body:not(.sb-collapsed) .chat-head{display:none}.mono .app #messages{padding-top:36px}}
-</style>
+.answer .answer-list{margin:4px 0;padding-left:1.4em;white-space:normal}.answer .answer-list li{margin:3px 0}.answer strong{font-weight:650}</style>
 </head>
 <body class="mono">
 <div class="shell"><aside id="sidebar" class="sidebar" aria-label="대화 목록"><div class="sb-top"><div class="sb-brand"><img src="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4NCjwhLS0gR2VuZXJhdG9yOiBBZG9iZSBJbGx1c3RyYXRvciAyMy4xLjAsIFNWRyBFeHBvcnQgUGx1Zy1JbiAuIFNWRyBWZXJzaW9uOiA2LjAwIEJ1aWxkIDApICAtLT4NCjxzdmcgdmVyc2lvbj0iMS4xIiBpZD0i66CI7J207Ja0XzEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHg9IjBweCINCgkgeT0iMHB4IiB2aWV3Qm94PSIwIDAgMTQxIDE1NSIgc3R5bGU9ImVuYWJsZS1iYWNrZ3JvdW5kOm5ldyAwIDAgMTQxIDE1NTsiIHhtbDpzcGFjZT0icHJlc2VydmUiPg0KPHN0eWxlIHR5cGU9InRleHQvY3NzIj4NCgkuc3Qwe2ZpbGw6IzAwNDY4Qjt9DQoJLnN0MXtvcGFjaXR5OjAuMjt9DQoJLnN0MntjbGlwLXBhdGg6dXJsKCNTVkdJRF8yXyk7ZmlsbDojRTMwMDdGO30NCgkuc3Qze2NsaXAtcGF0aDp1cmwoI1NWR0lEXzRfKTtmaWxsOiNFMzAwN0Y7fQ0KCS5zdDR7Y2xpcC1wYXRoOnVybCgjU1ZHSURfNl8pO2ZpbGw6I0UzMDA3Rjt9DQoJLnN0NXtjbGlwLXBhdGg6dXJsKCNTVkdJRF84Xyk7ZmlsbDojRTMwMDdGO30NCgkuc3Q2e2ZpbGw6bm9uZTtzdHJva2U6I0UzMDA3RjtzdHJva2Utd2lkdGg6MC4yNTtzdHJva2UtbGluZWNhcDpyb3VuZDtzdHJva2UtbWl0ZXJsaW1pdDoxMDt9DQoJLnN0N3tmaWxsOiNFMzAwN0Y7fQ0KCS5zdDh7Y2xpcC1wYXRoOnVybCgjU1ZHSURfMTBfKTtmaWxsOiNFMzAwN0Y7fQ0KCS5zdDl7ZmlsbDpub25lO3N0cm9rZTojRTMwMDdGO3N0cm9rZS13aWR0aDowLjI1O3N0cm9rZS1saW5lY2FwOnJvdW5kO3N0cm9rZS1taXRlcmxpbWl0OjEwO3N0cm9rZS1kYXNoYXJyYXk6MSwxO30NCgkuc3QxMHtmaWxsOiMyMzE4MTU7fQ0KCS5zdDExe2NsaXAtcGF0aDp1cmwoI1NWR0lEXzEyXyk7ZmlsbDojRTMwMDdGO30NCgkuc3QxMntjbGlwLXBhdGg6dXJsKCNTVkdJRF8xNl8pO2ZpbGw6I0U0MDA3Rjt9DQoJLnN0MTN7Y2xpcC1wYXRoOnVybCgjU1ZHSURfMjBfKTtmaWxsOiNFNDAwN0Y7fQ0KCS5zdDE0e2NsaXAtcGF0aDp1cmwoI1NWR0lEXzI0Xyk7ZmlsbDojRTQwMDdGO30NCgkuc3QxNXtjbGlwLXBhdGg6dXJsKCNTVkdJRF8yNl8pO2ZpbGw6I0U0MDA3Rjt9DQoJLnN0MTZ7ZmlsbDpub25lO3N0cm9rZTojRTQwMDdGO3N0cm9rZS13aWR0aDowLjI1O3N0cm9rZS1saW5lY2FwOnJvdW5kO3N0cm9rZS1taXRlcmxpbWl0OjEwO30NCgkuc3QxN3tmaWxsOiNFNDAwN0Y7fQ0KCS5zdDE4e2NsaXAtcGF0aDp1cmwoI1NWR0lEXzI4Xyk7ZmlsbDojRTQwMDdGO30NCgkuc3QxOXtmaWxsOm5vbmU7c3Ryb2tlOiNFNDAwN0Y7c3Ryb2tlLXdpZHRoOjAuMjU7c3Ryb2tlLWxpbmVjYXA6cm91bmQ7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheToxLDE7fQ0KCS5zdDIwe2NsaXAtcGF0aDp1cmwoI1NWR0lEXzMwXyk7ZmlsbDojRTQwMDdGO30NCgkuc3QyMXtmaWxsOm5vbmU7fQ0KCS5zdDIye2ZpbGw6IzAwM0U4QTt9DQoJLnN0MjN7ZmlsbDpub25lO3N0cm9rZTojMDA0NjhCO3N0cm9rZS13aWR0aDowLjU7c3Ryb2tlLWxpbmVjYXA6cm91bmQ7c3Ryb2tlLW1pdGVybGltaXQ6MTA7c3Ryb2tlLWRhc2hhcnJheToxLjQ3NiwxLjQ3Njt9DQoJLnN0MjR7ZmlsbDojRkZGRkZGO30NCgkuc3QyNXtmaWxsLXJ1bGU6ZXZlbm9kZDtjbGlwLXJ1bGU6ZXZlbm9kZDtmaWxsOiMwMDQzODI7fQ0KCS5zdDI2e2ZpbGw6IzAwNDM4Mjt9DQoJLnN0Mjd7Y2xpcC1wYXRoOnVybCgjU1ZHSURfMzFfKTtmaWxsOiNFMzAwN0Y7fQ0KCS5zdDI4e2NsaXAtcGF0aDp1cmwoI1NWR0lEXzMyXyk7ZmlsbDojRTMwMDdGO30NCgkuc3QyOXtjbGlwLXBhdGg6dXJsKCNTVkdJRF8zM18pO2ZpbGw6I0UzMDA3Rjt9DQoJLnN0MzB7Y2xpcC1wYXRoOnVybCgjU1ZHSURfMzRfKTtmaWxsOiNFMzAwN0Y7fQ0KCS5zdDMxe2ZpbGwtcnVsZTpldmVub2RkO2NsaXAtcnVsZTpldmVub2RkO2ZpbGw6IzAwNDY4Qjt9DQoJLnN0MzJ7ZmlsbDojMDAzRTg5O30NCgkuc3QzM3tjbGlwLXBhdGg6dXJsKCNTVkdJRF8zNV8pO2ZpbGw6I0UzMDA3Rjt9DQoJLnN0MzR7Y2xpcC1wYXRoOnVybCgjU1ZHSURfMzZfKTtmaWxsOiNFMzAwN0Y7fQ0KCS5zdDM1e2ZpbGw6IzAwNDY4QjtzdHJva2U6I0UzMDA3RjtzdHJva2Utd2lkdGg6MC4yNTtzdHJva2UtbGluZWNhcDpyb3VuZDtzdHJva2UtbWl0ZXJsaW1pdDoxMDt9DQo8L3N0eWxlPg0KPHBhdGggY2xhc3M9InN0MCIgZD0iTTkyLjEsMTA1LjVjLTYuMiw4LjktMTMuNywxNy0yMi4zLDI0LjJjLTI5LTI0LjItNDQtNTctNDcuMy0xMDMuM2gxMS45QzMzLjgsMjAsMzMuNiwxMywzMy42LDUuOGgtMzENCgljMCw3LjEsMC4yLDEzLjksMC43LDIwLjZjMy43LDU2LDIzLjQsOTcuNyw2Ni42LDEyNy40YzEzLjYtOS4zLDI0LjgtMTkuOCwzMy45LTMxLjZDMTAwLjIsMTE4LjMsOTYuNSwxMTMuNSw5Mi4xLDEwNS41Ii8+DQo8cGF0aCBjbGFzcz0ic3QwIiBkPSJNMTA4LjIsNjYuNGM0LjYtMTEuMyw3LjUtMjQuNSw4LjgtNDBjMC41LTYuNSwwLjgtMTMuMywwLjgtMjAuNkgxMzdsMCwwYzAsNDQuNi04LjYsODEuMS0yOC44LDExMC4zdjANCgljLTQuMy01LTguMS0xMS0xMS40LTE3LjdjLTMuNi03LjQtNi43LTE1LjgtOS4xLTI0LjhjLTQuNSwxMS4xLTEwLjQsMjAuNy0xNy45LDI5LjNjLTE2LjUtMTktMjUuNS00My42LTI4LjEtNzYuNQ0KCUM0MS4yLDE5LjksNDEsMTMsNDEsNS44aDE5LjJjMCw3LjMsMC4zLDE0LjEsMC44LDIwLjZjMS4zLDE1LjUsNC4yLDI4LjcsOC44LDQwYzQuNi0xMS4zLDcuNS0yNC41LDguOC00MA0KCWMwLjUtNi41LDAuOC0xMy4zLDAuOC0yMC42aDE5LjJjMCw3LjMsMC4zLDE0LjEsMC44LDIwLjZDMTAwLjcsNDEuOSwxMDMuNiw1NS4xLDEwOC4yLDY2LjR6Ii8+DQo8L3N2Zz4NCg==" alt=""><span>2026 창원대학교 컴퓨터공학과</span></div><button id="sb-close" class="icon-btn" type="button" aria-label="대화 목록 닫기" aria-controls="sidebar"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.5 4.5v15" stroke="currentColor" stroke-width="1.6"/></svg></button></div><button id="chat-new" type="button" class="sb-new"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>새 대화</span></button><nav id="chat-list" class="sb-list" aria-label="저장한 대화"></nav></aside><div id="sb-scrim" class="sb-scrim" hidden></div>
@@ -386,7 +386,7 @@ function conversationSnapshot(){
   const rows=[...messages.querySelectorAll('.message')].map(node=>{
     const {browser_timing,...answerArchive}=node._archive||{};
     const row={id:node.dataset.messageId,role:node.classList.contains('user')?'user':'assistant',
-      text:node.querySelector('.answer')?.textContent||'',pending:!!node._pending,
+      text:pv2Raw(node.querySelector('.answer')),pending:!!node._pending,
       delivery_uncertain:!!node._deliveryUncertain,request_id:node.dataset.requestId||null,
       archive:node._archive?session.copy(answerArchive):null};
     if(browser_timing)row.browser_timing=session.copy(browser_timing);
@@ -434,6 +434,7 @@ function restoreConversation(record){
     question.value=record.snapshot.draft;stateBox.value=session.applied?JSON.stringify(session.applied,null,2):'';
     for(const item of record.snapshot.messages){
       const reply=addMessage(item.role,item.pending?'이전 요청의 완료 여부를 확인하지 못했습니다. 자동으로 다시 실행하지 않았습니다.':item.text);
+      if(item.role==='assistant'&&!item.pending&&item.archive?.payload)pv2Fmt(reply.querySelector('.answer'),item.text);
       reply.dataset.messageId=item.id;reply._archive=session.copy(item.archive);reply._deliveryUncertain=!!(item.pending||item.delivery_uncertain)&&!item.archive;reply.dataset.requestId=item.request_id||'';
       if(reply._archive?.payload){
         if(item.browser_timing)reply._archive.browser_timing=session.copy(item.browser_timing);
@@ -548,7 +549,7 @@ async function recoverSavedReplies(){
       const payload=await readSavedAnswer(binding);
       if(conversations.current!==row||session.active||conversationBusy)return;
       if(!payload||!reply.isConnected||!reply._deliveryUncertain)continue;
-      reply.querySelector('.answer').textContent=payload.answer_text;
+      pv2Fmt(reply.querySelector('.answer'),payload.answer_text);
       reply._pending=false;reply._deliveryUncertain=false;
       reply._archive={payload,student_state:null,context:{},question:user.querySelector('.answer').textContent};
       contextCapacityNotice(reply,payload);
@@ -716,6 +717,23 @@ document.getElementById('chat-new-mini').addEventListener('click',()=>document.g
 sbNarrow.addEventListener('change',sbApplyLayout);
 sbApplyLayout();
 
+function pv2Fmt(box,text){
+  text=String(text??'');box.textContent='';
+  const inline=(node,line)=>{for(const part of line.split(/(\*\*[^*\n]+?\*\*)/)){if(!part)continue;
+    if(/^\*\*[^*\n]+?\*\*$/.test(part)){const b=document.createElement('strong');b.textContent=part.slice(2,-2);node.append(b);}else node.append(document.createTextNode(part));}};
+  let buffer=[],list=null;
+  const flush=()=>{while(buffer.length&&!buffer[buffer.length-1].trim())buffer.pop();while(buffer.length&&!buffer[0].trim()&&box.lastChild?.tagName==='UL')buffer.shift();
+    if(buffer.length){const span=document.createElement('span');inline(span,buffer.join('\n'));box.append(span);}buffer=[];};
+  for(const raw of text.split('\n')){const line=raw.replace(/\s+$/,'');const item=line.match(/^\s*[*\-•]\s+(.+)$/);
+    if(item){flush();if(!list){list=document.createElement('ul');list.className='answer-list';box.append(list);}const li=document.createElement('li');inline(li,item[1]);list.append(li);continue;}
+    if(list&&!line.trim())continue;
+    if(list){list=null;}
+    if(box.lastChild?.tagName==='SPAN'&&!buffer.length)buffer.push('');
+    buffer.push(line);}
+  flush();
+  box._fmt={raw:text,shown:box.textContent};
+}
+function pv2Raw(box){return box?._fmt&&box._fmt.shown===box.textContent?box._fmt.raw:(box?.textContent||'');}
 function askConfirmation(description){
   if(session.active||conversationBusy||runtimeWaiting)return Promise.resolve(false);
   const panel=document.getElementById('confirm-panel');document.getElementById('confirm-description').textContent=description;panel.showModal();
@@ -1453,7 +1471,7 @@ document.getElementById('form').addEventListener('submit',async event=>{
     if(payload.error==='REQUEST_BUSY'||payload.error==='REQUEST_CANCELLED'||payload.error==='REQUEST_BUDGET_EXCEEDED')waitForQueryReady();
     if(!responseOK){const missing=payload.detail==='StudentState is required for personal credit and graduation decisions';reply.querySelector('.answer').textContent=payload.answer_text||(missing?'개인별 이수학점·졸업 요건은 학생 이수정보를 적용한 뒤 계산할 수 있습니다. 과목·일반 교육과정 기준은 성적표 없이도 질문할 수 있습니다.':`입력 확인 필요: ${payload.detail||payload.error}`);recordStatus('HTTP_ERROR');session.finishQuery(token);return;}
     // Freeze each answer to its request-time input and returned evidence, never current state.
-    const snapshot=payload;reply.querySelector('.answer').textContent=snapshot.answer_text||'판정 결과가 없습니다.';
+    const snapshot=payload;pv2Fmt(reply.querySelector('.answer'),snapshot.answer_text||'판정 결과가 없습니다.');
     if(contextCapacityNotice(reply,snapshot)){recordStatus('CONTEXT_LENGTH_LIMIT');session.finishQuery(token);return;}
     session.acceptClarification(token,snapshot);
     if(snapshot.answer_contract==='COMPACT_CATALOG_SERVICE_V1')semanticQuestionPending=!!snapshot.pending_input_questions?.length;
