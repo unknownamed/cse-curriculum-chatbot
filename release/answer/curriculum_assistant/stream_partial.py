@@ -14,6 +14,9 @@ from .request_runtime import CURRENT
 SENTENCE_END = re.compile(r'(?<=[가-힣A-Za-z)\]」』"\'%])[.!?](?=\s)')
 
 
+LONE_MARK = re.compile(r'(?:[-*+>]|\d+[.)])')
+
+
 def cut(text, unit=None):
     """내보낼 수 있는 가장 긴 앞부분의 길이(0이면 아직 없음). text는 앞 빈칸을 뗀 글.
     unit='word'(기본): 빈칸·줄바꿈 앞에서(낱말이 다 끝난 곳 — 숫자·학수번호가 반쯤 나간 채 검사받지 않게).
@@ -30,6 +33,8 @@ def cut(text, unit=None):
         last = head.rsplit('\n', 1)[-1].lstrip()
         if last.startswith('|') or (unit != 'sentence' and '\n' not in text[end:] and last.startswith('#')):
             continue   # 표는 다음 줄이 시작된 뒤에 통째로, 제목 줄은 줄이 끝난 뒤에
+        if LONE_MARK.fullmatch(last):
+            continue   # [12-15 v1.5.1] 목록·인용 기호만 있는 줄에서 끊으면 화면 끝에 빈 '•'·'*'가 보였음 — 그 줄에 글이 나온 뒤에
         return len(head)
     return 0
 
