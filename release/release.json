@@ -1,8 +1,8 @@
 {
-  "version": "h15k",
+  "version": "h15k-stream",
   "root": ".",
   "pins": "pins.json",
-  "pins_sha256": "ea4a0e7049258b5147fe0514962b147bd25d2e75f2df7de32f65a9b3a1af4f2e",
+  "pins_sha256": "17b68ea0406ba26f2a1e6659ed67fcb11bdef8089cff5054fddb8d1eefb73d29",
   "graph_path": "graph/graph_v2.private.json",
   "graph_sha256": "9f3a5db630064c4d1e811048fb067de20b7ec3d4f98e5b188bc0ac3c98631716",
   "profile": "profile.json"

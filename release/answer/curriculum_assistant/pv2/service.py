@@ -16,6 +16,10 @@ from .graph_store import KG
 from . import credit_observations, selection, expand as expander, writer, convlog, confirm, answer_check
 from . import m7_fixes, scope_select, dialog_state
 from .student_conditions import cohort as credit_cohort
+try:   # [12-15 흘려 보내기] 운영 묶음(curriculum_assistant) 안에서만 있음 — 개발 패키지에서는 아무 일도 안 함
+    from ..stream_partial import attach as stream_attach, detach as stream_detach
+except ImportError:
+    stream_attach, stream_detach = (lambda *a: None), (lambda b: None)
 
 CONTRACT = 'PV2_SELECT_EXPAND_WRITE_20261117'
 # [cons_20261124s56h, S6 — P33] 챗봇 조작·내부 정보 요구(고르기 처리 방식 GUARD)에는 모델을 더 부르지 않고 정해 둔 안내문으로 답한다.
@@ -410,6 +414,8 @@ class Service:
         t = time.perf_counter()
         # [cons_20261201g7 → cons_20261202h3 NR] 다시 쓰기 없앰(AGENTS 3절 2026-12-01 사용자 "없애자 다시쓰면 시간만 너무 늘어남 … 대답을 실패하면 실패했다고 하는게 낮지않냐").
         # 작성 1회: 검사 결과는 기록만 하고, 틀린 값·내부 정보·답 없음(writer.WITHHOLD)일 때만 답을 내보내지 않고 확인하지 못했다고 알린다(g7과 같은 동작).
+        streaming = None if catalog else stream_attach(lambda text: writer.check(text, utterance, user, self.kg.curriculum['이름'])
+                                                       + answer_check.check(self.kg, text, utterance, user, route), writer.WITHHOLD)
         for _ in range(1):
             try:
                 answer, metrics, sha, sec = self._call(wreq, self.writer['model'], writer.STAGE)
@@ -430,6 +436,7 @@ class Service:
             model_calls.append({'stage': writer.STAGE, 'metrics': metrics})
             w_attempts.append({'request_sha256': sha, 'response_content': raw_answer, 'display_text': answer,
                                'graph_list_rendered': include and not problems, 'problems': problems, 'seconds': round(sec, 3)})
+        stream_detach(streaming)
         timings['write_seconds'] = round(time.perf_counter() - t, 3)
         withheld = [p for p in problems if p['kind'] in writer.WITHHOLD]   # [g7] 내보내지 않는 문제만(나머지는 기록만)
         fallback = bool(withheld)

@@ -92,7 +92,7 @@ class Server:
         finally:
             response.close()
 
-    def stream(self, body, budget=None, stop_when=None):
+    def stream(self, body, budget=None, stop_when=None, on_text=None):
         """/completion 흘려받기. 반환 (마지막 조각 + 이어 붙인 content, 끊었는지). budget이 다 되면 RequestStopped(연결을 닫아 서버 생성도 멈춤).
         stop_when(이어 붙인 최근 글)이 참이면 끊고 (지금까지 글, True)."""
         data = json.dumps(dict(body, stream=True), ensure_ascii=False).encode('utf-8')
@@ -125,6 +125,8 @@ class Server:
                 chunk = json.loads(line[6:])
                 text.append(chunk.get('content', ''))
                 pieces += 1
+                if on_text is not None and chunk.get('content'):   # [12-15 흘려 보내기] 받은 글을 넘기기만 함(요청 본문은 그대로)
+                    on_text(''.join(text))
                 if chunk.get('stop'):
                     final = chunk
                     break
@@ -317,7 +319,8 @@ class Writer:
         if schema is not None:
             body['json_schema'] = schema
         started = time.monotonic()
-        completion, _ = self.server.stream(body, self.current_budget())
+        budget = self.current_budget()
+        completion, _ = self.server.stream(body, budget, on_text=getattr(budget, 'text_sink', None) if schema is None else None)
         generation_seconds = time.monotonic() - started
         timing = completion['timings']
         evaluated = int(completion['tokens_evaluated'])

@@ -20,16 +20,17 @@
   "answer/curriculum_assistant/pv2/query_repair.py": "549d7c0d6f8542564c908bb0ff159a349dcdabb9e69c375a31e9a2d75d2113be",
   "answer/curriculum_assistant/pv2/scope_select.py": "bb53523f6afb4f97c2cddf41f1a0152a9e39876dfb20643ab91c7ada7ef59eb6",
   "answer/curriculum_assistant/pv2/selection.py": "32ba44a90ce8d56aa8b5f76007fd23b75a45a714d426a04fc8be32ec575b3762",
-  "answer/curriculum_assistant/pv2/service.py": "8e3d1f07ed69c129da783e3e137fda8d24a22c5a0bc84fde4347e13a28f43c8e",
+  "answer/curriculum_assistant/pv2/service.py": "ec0dfce452e2f0b8482346d52e49f73c945ed8d81186d80021a34d06f78664a3",
   "answer/curriculum_assistant/pv2/student_conditions.py": "5ebe932be597843efabbc7bf6a517f8a49ed3625da77bf05ac65c537fb0268bd",
   "answer/curriculum_assistant/pv2/writer.py": "d2f8c78222ac29e329eed473bb738a10eaae76f5d009d3b5a88f9b01427bc4e7",
   "answer/curriculum_assistant/pv2/year_scope.py": "2f15c288c9a9d38b8b943734dfd20f77dc4280e4f72b38d551452513f8460245",
-  "answer/curriculum_assistant/request_runtime.py": "9217ef68552760483f38c4e324dafdf798329e74a544e93eec47b80987d04e28",
+  "answer/curriculum_assistant/request_runtime.py": "e9401ae5c5980bee0cbba217ee7239c8d51e3b4257b1c4e98c52d998a518eefd",
   "answer/curriculum_assistant/semantic_chat_turns.py": "3e9d998e8c00e51a15b7fcaaff7e47c7e35b9c51f855bb61578ac53bbb651cd2",
   "answer/curriculum_assistant/source_graph.py": "8e46f56ff98a2d682dfd542b176de8a226efa2b3a99cdf56617e23aed9a913b3",
+  "answer/curriculum_assistant/stream_partial.py": "b5791d2ba18d002c4374b8dd5be6e6ba27540215d52a415461ff36776ae7ec8d",
   "graph/graph_v2.private.json": "9f3a5db630064c4d1e811048fb067de20b7ec3d4f98e5b188bc0ac3c98631716",
   "profile.json": "7c91f226a6f1bde5f3175197c5c0457a9bef41f3444d4f088f90b8f8ab55811c",
-  "serving/llama_client.py": "35dbebab9596a054d13ba665f65699f5937565c6321dcae009329722bc2359f1",
+  "serving/llama_client.py": "de98c3b06fc4c14034129f2f01da74c94caf275d74a74b2b76c22481cb76bd18",
   "web/chat_persistence.js": "81779601e7080f9954d8e6695003f3b84c3c6d136ebf1b8f6361e5a1bf2e7c6c",
-  "web/index.html": "759450c7d7a63f6ed18397a58081b6b6bf57ef6570e17bb3031892455a8a402a"
+  "web/index.html": "6338ccfc7a9ee77ed1de4ccc48589c35c5cf6ee5149898b48b1f8e53b7f8318b"
 }

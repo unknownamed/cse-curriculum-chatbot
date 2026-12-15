@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+import os
 import threading
 import time
 import uuid
@@ -37,6 +38,11 @@ class Budget:
     queue_lanes: int = 1
     compute: object = None
     holds_compute: bool = False
+    text_sink: object = None          # [12-15 흘려 보내기] 작성 중 앞부분을 받는 함수(stream_partial.Sink)
+    partial_text: str = ""            # 검사를 통과해 화면에 보낼 수 있는 앞부분
+    partial_events: list = field(default_factory=list)   # (요청 시작부터 초, 앞부분)
+    partial_stopped: bool = False     # 앞부분 검사에 걸려 더 내지 않음
+    visitor: object = None            # 앞부분은 같은 방문자에게만
 
     def remaining(self):
         return max(0.0, self.seconds - (time.monotonic() - self.started))
@@ -101,7 +107,16 @@ class Budget:
                     "model_call_limit": self.max_calls, "calls": calls,
                     "queue_ahead": self.queue_ahead, "queued_seconds": self.queued_seconds,
                     "estimated_wait_seconds": self.estimated_wait(),
-                    "status": self.stopped or ("COMPLETED" if self.done.is_set() else "RUNNING")}
+                    "status": self.stopped or ("COMPLETED" if self.done.is_set() else "RUNNING"), **self.partial_summary()}
+
+    def partial_summary(self):
+        if not self.partial_events and not self.partial_stopped:
+            return {}
+        out = {"partial_first_seconds": self.partial_events[0][0] if self.partial_events else None,
+               "partial_releases": len(self.partial_events), "partial_stopped": self.partial_stopped}
+        if os.environ.get("CURRICULUM_PARTIAL_LOG") == "1":   # 시험 때만: 낸 앞부분 전체(최종 답의 앞부분인지 확인용)
+            out["partial_log"] = [list(e) for e in self.partial_events]
+        return out
 
 
 def checkpoint(stage):

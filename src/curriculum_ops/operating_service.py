@@ -418,7 +418,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {'error': 'INVALID_INPUT', 'detail': str(error)})
         if self.path.startswith('/api/request/'):
             budget = self.server.query_runtime.find(self.path.rsplit('/', 1)[-1])
-            return self._json(200, budget.snapshot()) if budget else self._json(404, {'error': 'NOT_FOUND'})
+            if not budget:
+                return self._json(404, {'error': 'NOT_FOUND'})
+            snap = budget.snapshot()
+            partial = getattr(budget, 'partial_text', '')   # 작성 중 검사를 통과한 답의 앞부분 — 질문한 방문자에게만
+            if partial and getattr(budget, 'visitor', None) is not None and budget.visitor == self._visitor_id():
+                snap['partial_text'] = partial
+            return self._json(200, snap)
         if path == '/api/recovered-answer':
             if len(self.path) > 4096:
                 return self._json(400, {'error': 'INVALID_INPUT'})
@@ -530,6 +536,8 @@ class Handler(BaseHTTPRequestHandler):
     # ── 질문 하나(줄 선 차례가 온 뒤 이 함수가 돈다) ──
     def _query(self, request):
         key = self._visitor_id()
+        if CURRENT.get() is not None:   # 답의 앞부분을 볼 수 있는 방문자
+            CURRENT.get().visitor = key
         received = time.time()
         mids = request.get('message_ids') or {}
         previous = delivery_recovery.identifiers(request.get('chat_id'), request.get('request_id'), mids.get('user'), mids.get('assistant'))
