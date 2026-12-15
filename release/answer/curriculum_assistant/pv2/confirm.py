@@ -532,6 +532,16 @@ def check_mentions(kg, mentions, turns, answers=()):
     for m in mentions:
         if not isinstance(m, str) or not m.strip(): continue
         m = ' '.join(m.split())
+        # [cons_20261215h15j P155] 고르기가 프로그램이 준 약칭 후보 줄('공수 → 공업수학 (GEA7301)')을 그 꼴 그대로 언급에 적으면 글에 없는 말로 버려져
+        # 과목 근거가 비었음(운영 h15b '선배가 공수 꼭 들으라던데' 4회, 고르기 기록 12,367 중 화살표 언급 고유 104건 전부 버림).
+        # 화살표 왼쪽은 학생이 쓴 말, 오른쪽은 그 해석 → 왼쪽이 사용자 글에 있고 그 말 자체가 STRONG으로 이어지면(별칭·과목명 등) 왼쪽을,
+        # 아니면 오른쪽(끝의 '(학수번호)'를 뗀 이름)을 언급으로 본다('컴개론 → 컴퓨터개론 (GEA7260)': 컴개론은 약칭표에 없어 컴퓨터개론으로). 잇기는 아래 규칙 그대로.
+        if '→' in m:
+            left, right = (' '.join(p.split()) for p in m.split('→', 1))
+            right = _re.sub(r'\s*\(\s*[A-Za-z]{3}[0-9]{3,4}\s*\)\s*$', '', right).strip()
+            in_user = left and any(_key(f) in t for f in _forms(left) if _key(f) for t in user)
+            m = left if in_user and resolve_name(kg, left)['방식'] in STRONG else (right or left)
+            if not m: continue
         if m in seen: continue
         seen.add(m)
         keys = [_key(f) for f in _forms(m) if _key(f)]

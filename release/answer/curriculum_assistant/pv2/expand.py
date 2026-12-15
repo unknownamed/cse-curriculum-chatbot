@@ -233,7 +233,7 @@ def query_view(kg, sel, res, full=True, year_scope=None, in_evidence=None):
         if have.intersection(kg.name(n) for n in found_others): m7_fixes.mark(sel, 'M6-6')
         view['찾은 항목'] = [{'항목': kg.name(n), '종류': kg.nodes[n]['kind'], '근거에 있음': True} if kg.name(n) in have else
                            item(kg, n, deep) if full else
-                           {'항목': kg.name(n), '종류': kg.nodes[n]['kind'], **({} if kg.applies(n) else {'범위': '%s 학생에게 적용되지 않음' % kg.curriculum['짧은 이름']})}
+                           {'항목': kg.name(n) if kg.applies(n) else oos_text(kg.name(n)), '종류': kg.nodes[n]['kind'], **({} if kg.applies(n) else {'범위': '%s 학생에게 적용되지 않음' % kg.curriculum['짧은 이름']})}
                            for n in found_others]
     if res.get('동점 포함'): view['같은 값 포함'] = '정렬 값이 같은 것 %d개를 함께 넣음' % res['동점 포함']
     limits = [res[k] for k in ('제한', '잘림', '끊김') if res.get(k)]
@@ -416,7 +416,37 @@ def item(kg, nid, full, rows_ok=True, claim_seen=None, group_conditions=False, s
     opens = claim_rows(kg, nid, seen=None if conditional else claim_seen, which=OPEN_RES)
     if opens: it[OPEN_KEY] = opens
     it['출처'] = sources(n)
-    return it
+    return it if kg.applies(nid) else out_of_scope_item(kg, it)
+
+
+# [cons_20261215h15i P135·P226·P236] 고르기 정의 줄로 범위 밖 학생 질문을 거르는 방법(h15f·h15h)은 범위 안 질문(수강제한 표·편입생)까지
+# 범위 밖으로 보내 두 번 실패 → 펼치기 층에서: 이 교육과정에 적용되지 않는 항목(kg.applies 아님)은 다른 학생의 학점 기준값을 작성 입력에 넣지 않는다.
+# 넣지 않는 것: '값'·'값 행'의 수 값, 글 속의 'N학점'. 그대로 두는 것: 과목·학과 목록, 표시의 뜻, '3/3' 같은 과목 표기(학점 기준이 아님).
+# 원문 근거: 판정 지침 12-02(범위 밖 학생의 요건 값은 표에 있어도 안내하지 않음), AGENTS 1절. 적용 범위는 그래프 값이라 낱말 목록이 아님.
+OOS_VALUE = '범위 밖 학생의 기준값이라 넣지 않음'
+_OOS_CREDIT = re.compile(r'\d+(?:\.\d+)?\s*학점')
+OOS_NOTE = '이 항목은 %s 학생에게 적용되지 않음 — 다른 학생의 학점 기준값은 안내 대상이 아니라 넣지 않음 (적힌 과목·학과 이름은 원문 사실)'
+
+
+def oos_text(s):
+    return _OOS_CREDIT.sub('(%s)' % OOS_VALUE, s) if isinstance(s, str) else s
+
+
+def out_of_scope_item(kg, it):
+    def mask(v, in_values):
+        if isinstance(v, bool): return v
+        if isinstance(v, (int, float)) and in_values: return OOS_VALUE
+        if isinstance(v, str): return oos_text(v)
+        if isinstance(v, list): return [mask(x, in_values) for x in v]
+        if isinstance(v, dict): return {k: mask(x, in_values) for k, x in v.items()}
+        return v
+    out = {k: mask(v, k in ('값', '값 행')) for k, v in it.items() if k not in ('범위', '출처')}
+    # [cons_20261215h15i2] 가린 값이 없는 항목(수강제한 표·※ 과목·학생 유형 목록)은 h15d 글자 그대로 — h15i가 이 항목에도 새 범위 문구를 붙여
+    # 작성이 학수번호·'3/3'까지 '안내 대상 아님'으로 답함(세트16 D06·17 D11 수강제한 표 대화, 외부 7턴 표현 변화)
+    if all(out[k] == it[k] for k in out): return it
+    out['범위'] = OOS_NOTE % kg.curriculum['짧은 이름']
+    out['출처'] = it['출처']
+    return {k: out[k] for k in it}
 
 
 def expand(kg, sel):
