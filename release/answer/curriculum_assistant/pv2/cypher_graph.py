@@ -108,7 +108,8 @@ def course_props(kg, n):
             '편성학년': years, '편성학기': [TERM_LABEL.get(t, t) for t in terms], '편성표기': '%s/%s' % (a.get('year') or '-', a.get('term') or '-'),
             '주전공능력': lst(kg.column_value(n['id'], 'MAJOR_COMPETENCY_MAIN')), '부전공능력': lst(kg.column_value(n['id'], 'MAJOR_COMPETENCY_SECONDARY')),
             '주핵심역량': lst(kg.column_value(n['id'], 'CORE_COMPETENCY')),
-            '로드맵': road, '표시': sorted(set(marks)), '관련학과': a.get('related_department'), '영문명': a.get('english')}
+            '로드맵': road, '표시': sorted(set(marks)), '관련학과': a.get('related_department'), '영문명': a.get('english'),
+            **table_props(kg)['values'].get(n['id'], {})}   # [cons_20261216h15p] 과목 행 표(로드맵·권장표 등)의 칸 값
 
 
 def other_props(n, t):
@@ -220,7 +221,11 @@ def schema_text(kg, rels):
                     if isinstance(x, str): seen[x] = 1
             text = ', '.join("'%s'" % x for x in seen)
             if seen and len(text) <= VALUE_CHARS_MAX: vals.append('%s ∈ {%s}' % (c, text))
-        lines.append('(%s) %s' % (t, ', '.join(typed)) + (' — ' + SCHEMA_NOTES[t] if t in SCHEMA_NOTES else '') + ('; 값: ' + '; '.join(vals) if vals else ''))
+        note = SCHEMA_NOTES.get(t, '')
+        if t == '과목' and table_props(kg)['cols']:   # [cons_20261216h15p] 표 행 칸이 어느 표(메뉴 ID)의 어느 원문 칸인지
+            note += '; 과목을 행으로 가진 표의 칸(그 표에 행이 있는 과목만 값, 없으면 IS NULL): ' + ', '.join(
+                "%s=%s의 '%s'" % (pr, nid, lab) for pr, (nid, lab) in table_props(kg)['cols'].items())
+        lines.append('(%s) %s' % (t, ', '.join(typed)) + (' — ' + note if note else '') + ('; 값: ' + '; '.join(vals) if vals else ''))
     lines.append('모든 노드에 레이블 :항목도 있음. id=메뉴의 ID, 내용=그 항목의 값·표·원문 글자(CONTAINS로 찾기). ' + USAGE)
     for name, rt, ps in rels:
         lines.append('[:%s] %s' % (name, ', '.join('%s→%s' % p for p in ps)))
@@ -533,6 +538,62 @@ def table_members(kg, nid):
         cid = hit[1]; nm, code = kg.nodes[cid]['name'], kg.nodes[cid]['attrs'].get('code')
         out[cid] = {k: v for k, v in r.items() if v not in (nm, code)}
     return out
+
+
+_BASE_COURSE_PROPS = list(PROPS['과목'])   # [cons_20261216h15p] 표 행 칸을 더하기 전의 과목 칸
+
+
+def table_rows(kg, nid):
+    """[cons_20261216h15p] table_members와 같은 짝짓기로, 항목 nid의 표 행 가운데 과목과 이어지는 행을 모두 {과목 id: [행 값(이름·번호 칸 뺌), ...]}로."""
+    n = kg.nodes.get(nid)
+    if not n or n['kind'] == '과목': return {}
+    courses = [c for c in kg.nodes.values() if c['kind'] == '과목']
+    codes = {c['attrs'].get('code'): c['id'] for c in courses if c['attrs'].get('code')}
+    names = {}
+    for c in courses: names.setdefault(c['name'], []).append(c['id'])
+    it = _ex.item(kg, nid, True)
+    out = {}
+    for r in (it.get('행') or []) + (it.get('값 행') or []):
+        if not isinstance(r, dict): continue
+        hit = next(((k, codes[v]) for k, v in r.items() if isinstance(v, str) and v in codes), None) \
+            or next(((k, names[v][0]) for k, v in r.items() if isinstance(v, str) and len(names.get(v, [])) == 1), None)
+        if not hit: continue
+        cid = hit[1]; nm, code = kg.nodes[cid]['name'], kg.nodes[cid]['attrs'].get('code')
+        row = {k: v for k, v in r.items() if v not in (nm, code) and isinstance(v, (str, int, float)) and not isinstance(v, bool)}
+        if row: out.setdefault(cid, []).append(row)
+    return out
+
+
+def table_props(kg):
+    """[cons_20261216h15p] 과목을 행으로 가진 표(과목 TABLE_MAX개 이하)의 칸 값을 과목 Neo4j 속성으로 — {'cols': {속성: (표 id, 원문 칸)}, 'values': {과목 id: {속성: [값]}}}.
+    세트16·17 ② '다른 표를 씀'(L050·L312 로드맵 전공능력 칸, L335·D10 권장표 이수학기·영역·시수): 그래프에는 표의 행 값이 있는데 Neo4j 과목에는 없어 고르기가 그 칸으로 거를 수 없었다.
+    속성 이름은 원문 칸 이름에서 공백·기호를 뺀 것(기존 칸·다른 표 칸과 겹치면 _표id). 표·칸 이름은 코드에 적지 않고 그래프의 표 행에서 정한다.
+    처음 부를 때 PROPS['과목']에 칸을 더한다(스키마 설명·칸 값 대조가 같은 칸 목록을 쓰게)."""
+    got = getattr(kg, '_h15p_table_props', None)
+    if got is not None: return got
+    used = {c for c, _t in COMMON + _BASE_COURSE_PROPS}   # 앞서 다른 그래프로 더한 칸은 빼고 정함(같은 그래프는 늘 같은 이름)
+    cols, values, types = {}, {}, {}
+    for nid in sorted(kg.nodes):
+        if kg.nodes[nid]['kind'] == '과목' or len(table_members(kg, nid)) > TABLE_MAX: continue
+        rows = table_rows(kg, nid)
+        if not rows: continue
+        labels = sorted({k for rs in rows.values() for r in rs for k in r})
+        for lab in labels:
+            pr = _id(lab).replace('_', '')
+            if pr in used: pr = '%s_%s' % (pr, _id(nid))
+            used.add(pr); cols[pr] = (nid, lab)
+            for cid, rs in rows.items():
+                vs = [r[lab] for r in rs if lab in r]
+                if vs: values.setdefault(cid, {})[pr] = vs; types.setdefault(pr, set()).update(type(v) for v in vs)
+    for pr in cols:
+        t = types.get(pr, {str})
+        if pr not in {c for c, _t in PROPS['과목']}:
+            PROPS['과목'].append((pr, 'INT64[]' if t == {int} else 'DOUBLE[]' if t <= {int, float} else 'STRING[]'))
+        if t not in ({int}, {float}, {int, float}):   # 섞인 칸은 글자로
+            for cid in values:
+                if pr in values[cid]: values[cid][pr] = [str(v) for v in values[cid][pr]]
+    kg._h15p_table_props = {'cols': cols, 'values': values}
+    return kg._h15p_table_props
 
 
 def _table_scope(driver, res, query, timeout, kg, scope):
