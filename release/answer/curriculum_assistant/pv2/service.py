@@ -16,7 +16,7 @@ from .graph_store import KG
 from . import credit_observations, selection, expand as expander, writer, convlog, confirm, answer_check
 from . import grad_focus   # [12-23 이어 묻기 고침]
 from . import grad_clean   # [12-24 성적표입력-3·5] 화면에서 고치거나 더한 행 다듬기
-from . import general_check, general_fix, grad_lists, grad_numbers, said_courses, grad_verdict, other_type, asked_more, own_words, follow_more, selection_empty as empty_pick   # [12-24 재검토] 셈 허용·졸업 단정·다른 전공유형 안내
+from . import general_check, general_fix, grad_lists, grad_numbers, said_courses, grad_verdict, other_type, asked_more, own_words, real_fix, follow_more, selection_empty as empty_pick   # [12-24 재검토] 셈 허용·졸업 단정·다른 전공유형 안내
 from . import grad_context   # [12-16 졸업 판정] 대화에 넣은 이수 내역(없으면 아무 일도 안 함)
 from . import m7_fixes, scope_select, dialog_state
 from .student_conditions import cohort as credit_cohort
@@ -286,6 +286,7 @@ class Service:
             if not grad_context._valid(student_state): follow_more.after(self.kg, sel, utterance, said, answers, other_type.notice)   # [12-27 F620~F623]
             if grad_context._valid(student_state): own_words.both(self.kg, sel, utterance)   # [12-27 F649]
             asked_more.fix(self.kg, sel, utterance, said, grad_context._valid(student_state))   # [12-27 F635~F641]
+            real_fix.pick(self.kg, sel, utterance, said, grad_context._valid(student_state))   # [12-28]
             other_type.notice(self.kg, sel, utterance)   # [12-24 일반질문-1] 부전공·복수전공 학생의 요건은 범위 밖 안내로
             grad_context.own_scope(self.kg, sel, student_state, [m['content'] for m in full if m['role'] == 'user'] + [utterance], conversation_id)   # [12-25 T7]
             confirm.aggregate_missing_grade(sel, utterance)   # [cons_20261203h5 P179] 질문의 학년 범위가 빠진 세는 조회는 실행하지 않음
@@ -470,6 +471,10 @@ class Service:
         if route in ('LOOKUP', 'PERSONAL', 'CLARIFY'):
             more = (said_courses.attach_more(self.kg, user, sel, [m['content'] for m in full if m['role'] == 'user'] + [utterance], student_state, grad_context.judged, asked_own) if grad else user) if grad_context._valid(student_state) else said_courses.attach(self.kg, user, sel, [m['content'] for m in full if m['role'] == 'user'] + [utterance], asked_own); more = said_courses.notice(self.kg, more, asked_own, bool(grad_context._valid(student_state)))   # [12-27 F585·F586]
             if more is not user: user = more; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
+        if (route in ('LOOKUP', 'PERSONAL', 'NO_EVIDENCE') or sel.get('묻는 것이 없는 말')) and attempt['contract_error'] is None:   # [12-28]
+            real = (real_fix.own if grad or sel.get('묻는 것이 없는 말') else real_fix.note)(self.kg, user, sel, said) if grad or sel.get('묻는 것이 없는 말') or not grad_context._valid(student_state) else user
+            real = real_fix.open_rest(real, *(() if grad_context._valid(student_state) else (self.kg, sel)))   # [12-28]
+            if real is not user: user = real; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
         # [cons_20261125a P93·P105] 모든 칸(조회·숫자 비교·확정값)을 붙인 뒤에도 작성 입력 한도를 지킨다(답 자리 확보) — 한도 안이면 그대로
         if len(json.dumps(user, ensure_ascii=False).encode('utf-8')) > writer.NOTE_BUDGET_BYTES:
             user = writer.enforce_budget(user, ev.get('root_names')); wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
@@ -525,6 +530,7 @@ class Service:
         stream_detach(streaming)
         timings['write_seconds'] = round(time.perf_counter() - t, 3)
         withheld = [p for p in problems if p['kind'] in writer.WITHHOLD | grad_context.WITHHOLD]   # [g7] 내보내지 않는 문제만(나머지는 기록만)
+        if not withheld and not include: answer = real_fix.after(answer, self.kg, user, sel, utterance)   # [12-28]
         if not withheld and grad and not include: answer = own_words.status(answer, user, sel, utterance)   # [12-27 F649]
         if not withheld and grad and grad_context.target(sel) in (grad_context.OWN, grad_context.BOTH): answer = grad_verdict.actual_line(answer, grad, self.kg, asked_own)   # [12-27 F634]
         if not withheld and grad: answer = grad_verdict.scope_line(answer, grad, self.kg, grad_context.target(sel))

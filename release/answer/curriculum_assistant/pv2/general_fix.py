@@ -529,6 +529,9 @@ _OTHERS_MAJOR = re.compile(r'(?:다른|타|딴)\s*(?:학?과|학부|전공)|[가
 _OWN_DEPT = re.compile(r'(?:우리|저희|본|자기)\s*(?:학과|과)(?:의)?(?=\s|전공|$)|컴공과?|컴퓨터\s*공학과?')
 
 
+USUAL = '기준을 넘긴 교양·전공 학점으로 졸업 잔여학점을 채우는 셈은 보통 이렇게 하지만 교육과정 자료에 직접 적혀 있지 않아 학과에 확인 필요'   # [12-28 사용자 결정]
+
+
 def past_major(kg, note, sel):
     """[12-26 F533] '전공을 90학점 들으면 넘는 12학점은 졸업잔여학점으로 들어가요?'에 중복 계산을 하지 않는다는 답과 자유선택 교과목 목록만 보고 인정되지 않는다고 단정함 — 자기 학과 전공의 기준을 넘긴 몫을 졸업 잔여학점으로 치는지는 그래프에 '원문이 정하지 않음'으로 있다.
     타 학과 전공(인정됨)·교양을 넘긴 몫(past_least)·몇 학점인지 묻는 말은 다루지 않는다. 자료 연도 교육과정의 학생만."""
@@ -540,8 +543,8 @@ def past_major(kg, note, sel):
     said = kg.claims.get(requirement_table(kg).get('졸업 잔여학점')) or []; rows = [c for c in said if c.get('관계') == '잔여학점 인정' and '전공' in str(c.get('세부')) and '교양' not in str(c.get('세부'))]
     if len(rows) != 1 or rows[0].get('해결') != '원문이 정하지 않음': return note
     fixed = ['채울 수 있는 구분이 %s이라는 것' % '·'.join(map(str, c['값'])) for c in said if c.get('관계') == '채울 수 있는 구분' and c.get('해결') == '정함' and isinstance(c.get('값'), list)] + ['%s을 중복 계산하지 않는다는 것' % c.get('세부') for c in said if c.get('관계') == '중복 계산' and c.get('값') is False]
-    into = [{'계산': '기준을 넘겨 이수한 전공 학점이 졸업학점에 들어가는지', '답': '들어감 — 전공은 이수한 학점을 모두 졸업학점(총 인정 학점)에 셈함(교양과 달리 전공의 인정 상한은 원문에 없음)'}] if re.search(r'어디|버려|버리|날아|날라|사라|없어지|소용|어떻게\s*(?:되|돼)', q) else []   # [12-27 F609] '넘은 전공학점은 어디로 가'
-    return dict(note, **{'계산': into + [{'계산': '기준을 넘겨 이수한 전공 학점이 졸업 잔여학점으로 인정되는지', '답': '원문이 정하지 않음(%s) — 된다고도 안 된다고도 적혀 있지 않음%s' % (rows[0]['세부'], '. 졸업 잔여학점에 대해 정해진 것은 %s까지임' % '과 '.join(fixed) if fixed else '')}] + list(note.get('계산') or [])})
+    row = {'계산': '기준을 넘겨 이수한 전공 학점이 쓰이는 곳', '답': '들어감 — 전공은 이수한 학점을 모두 졸업학점(총 인정 학점)에 세고, %s은 졸업 잔여학점(%s학점)을 채우는 것으로 셈함. 모자라는 만큼만 자유선택으로 채우면 됨. %s' % (re.sub(r'\s*전공 학점$', ' 전공', str(rows[0]['세부'])), kg.nodes[requirement_table(kg).get('졸업 잔여학점')]['attrs'].get('value'), USUAL)}
+    return dict(note, **{'계산': [row] + list(note.get('계산') or [])})
 
 
 def past_least(kg, note, sel):
@@ -551,7 +554,7 @@ def past_least(kg, note, sel):
     rows = [c for c in kg.claims.get(requirement_table(kg).get('졸업 잔여학점')) or [] if c.get('관계') == '잔여학점 인정' and '교양' in str(c.get('세부'))]
     open_, no = [c for c in rows if c.get('해결') == '원문이 정하지 않음'], [c for c in rows if c.get('해결') != '원문이 정하지 않음' and c.get('값') is False]
     if len(open_) != 1 or len(no) != 1: return note
-    row = {'계산': '기준을 넘겨 이수한 교양 학점이 졸업 잔여학점으로 인정되는지', '답': '%s: 원문이 정하지 않음 / %s: 졸업 잔여학점으로 인정하지 않음' % (open_[0]['세부'], no[0]['세부'])}
+    row = {'계산': '기준을 넘겨 이수한 교양 학점이 졸업 잔여학점으로 인정되는지', '답': '%s: 졸업 잔여학점으로 셈함(%s) / %s: 졸업 잔여학점으로 인정하지 않음' % (open_[0]['세부'], USUAL, no[0]['세부'])}
     least, cap = (re.findall(r'(\d+)\s*학점', str(open_[0]['세부'])) + [None, None])[:2]   # [F325] 칸을 주어도 42학점을 넘긴 몫만 답해 풀이에서 두 몫을 나누어 물음
     read = '교양을 최소 기준 %s학점보다 많이 이수하면 그 넘긴 학점이 졸업 잔여학점으로 인정되는지, %s학점을 넘겨 %s학점까지의 몫과 %s학점을 넘긴 몫으로 나누어 묻는다' % (least, least, cap, cap) if least and cap else note.get('질문 풀이')
     return dict(note, **{'질문 풀이': read, '계산': [row] + list(note.get('계산') or [])})
@@ -635,14 +638,14 @@ def _parts_in(line):   # '5학점 — 교양 1학점 + 졸업 잔여학점(자�
     return re.findall(r'(교양|전공|졸업 잔여학점\(자유선택\)) ([\d.]+)학점', re.split(r'\.\s', str(line or ''))[0].split(' — ')[-1])
 
 
-def _else_done(heard, need):
+def _else_done(heard, need, cap=None):
     """[12-26 F373] '전선만 12학점 남았어 다른건 다함 그럼 몇학점 더 들으면 졸업이야?'(12)를 말하지 않은 구분은 하나도 이수하지 않은 것으로 세어 85라고 셈함."""
     had = {a: Decimal(v) for a, v in heard['들음'] if v is not None}; full = set(heard['다 채움']); n = lambda v: format(v.normalize(), 'f')
     if not heard.get('나머지 다 함') or not had or None in had or heard['목표'] or any(need.get(a) is None for a in had) or any(_WITHIN.get(a) in had for a in had): return None
     left = {a: max(Decimal(0), need[a] - v) for a, v in had.items() if a not in full}; more = {}
     one = [a for a, v in left.items() if v]
     for a, v in heard['듣는'] + heard['들을']: a = one[0] if a is None and len(one) == 1 else a; more[a] = more.get(a, 0) + Decimal(v)      # '전선만 12학점 남았어. 이번 학기에 9학점 들으면?'
-    rest = need.get('자유선택') if heard['나머지 다 함'] == '만' and '자유선택' not in had and '자유선택' not in full else None      # '전공만 18학점 남았어'라고 해도 자유선택은 잊기 쉬움
+    rest = max(Decimal(0), need['자유선택'] - max(Decimal(0), had.get('전공', Decimal(0)) - need['전공']) - max(Decimal(0), min(had.get('교양', Decimal(0)), cap or Decimal(999)) - need['교양'])) if heard['나머지 다 함'] == '만' and None not in (need.get('자유선택'), need.get('전공'), need.get('교양')) and '자유선택' not in had and '자유선택' not in full else None      # '전공만 18학점 남았어'라고 해도 자유선택은 잊기 쉬움
     free = more.pop(None, 0) if len(one) > 1 else 0      # 남은 구분이 둘 이상인데 어디에 들을지 말하지 않은 학점
     if any(a not in left for a in more) or free and more: return None
     say = lambda d: '%s학점%s' % (n(sum(d.values())), ' — ' + ' + '.join('%s %s학점' % ('졸업 잔여학점(자유선택)' if a == '자유선택' else a, n(v)) for a, v in d.items() if v) if any(d.values()) else '')
@@ -784,7 +787,7 @@ def _said_left(kg, note, sel):
     cells = _area_left(heard, need, bool(sel.get('말한 과목의 학점 합')))
     if cells: return dict(note, **{'계산': cells + list(note.get('계산') or [])})
     if not heard['물음'] and not _whole_asked(note, heard): return note
-    cell = _else_done(heard, need)
+    cell = _else_done(heard, need, kg.nodes[kg.by_role('credit_cap')]['attrs'].get('value') if kg.by_role('credit_cap') else None)
     if cell: return dict(note, **{'계산': [cell] + list(note.get('계산') or [])})
     std, ge, major, free = (need.get(k) for k in (None, '교양', '전공', '자유선택')); cap = kg.nodes[kg.by_role('credit_cap')]['attrs'].get('value') if kg.by_role('credit_cap') else None
     if None in (std, ge, major, free): return note
@@ -814,20 +817,22 @@ def _said_left(kg, note, sel):
     unsaid = [k for k in ('교양', '전공', '자유선택') if k not in said] + unsaid; unsaid.sort(key=('교양', '전공', '전공필수', '전공선택', '자유선택').index); now = {}
     for a, v in plans: k = home(a) if a else None; now[k] = now.get(k, 0) + v
     if None in now and goal: return note
+    used = [0]
     def lacks(said, split, loose=0):   # [12-26 F439] 구분마다 모자란 학점 — 전공필수·전공선택을 따로 말했으면 따로 센다(넘긴 전공선택이 전공필수를 채우지 않음)
         ge_, two = min(said.get('교양', 0), cap) if cap else said.get('교양', 0), {a: max(Decimal(0), need[a] - v) for a, v in (split or {}).items()}
-        out = [('교양', max(0, ge - ge_)), ('전공', max(0, sum(two.values()) - loose) if split else max(0, major - said.get('전공', 0))), ('졸업 잔여학점(자유선택)', max(0, free - (said.get('자유선택') or 0)))]
+        ge_lack, major_lack = max(0, ge - ge_), max(0, sum(two.values()) - loose) if split else max(0, major - said.get('전공', 0)); had_major = sum(split.values()) + loose if split else said.get('전공', 0)
+        extra = max(0, ge_ + ge_lack - ge) + max(0, had_major + major_lack - major); used[0] = max(used[0], min(extra, max(0, free - (said.get('자유선택') or 0))))   # [12-28] 기준을 넘긴 교양·전공은 졸업 잔여학점으로 셈
+        out = [('교양', ge_lack), ('전공', major_lack), ('졸업 잔여학점(자유선택)', max(0, free - (said.get('자유선택') or 0) - extra))]
         return [(k, v) for k, v in out if v and {'졸업 잔여학점(자유선택)': '자유선택'}.get(k, k) not in skip], two
     def line(said, split=split, loose=0):
         rest = said.get('자유선택'); got = {k: min(v, cap) if cap and k == '교양' else v for k, v in (('교양', said.get('교양')), ('전공', said.get('전공')), ('자유선택', rest)) if v is not None}
         lack, two = lacks(said, split, loose); total, left = sum(v for _k, v in lack), std - sum(got.values())
-        if total <= 0: return None
+        if total <= 0: return '0학점 — 말한 학점으로 교양 %s·전공 %s·졸업 잔여학점 %s학점의 기준을 모두 채움(합계 %s학점). 전공필수 과목·균형교양 영역처럼 과목으로 정해진 요건은 따로 확인해야 함' % (ge, major, free, n(sum(got.values()))) if used[0] and not skip else None
         apart = split and any(v > need[a] for a, v in split.items()); part = lambda k: '(%s)' % ', '.join('%s %s' % (a, '%s학점' % n(v) if v else '채움') for a, v in two.items()) if apart and k == '전공' else ''
         text = '%s학점 — %s' % (n(total), ' + '.join('%s %s학점%s' % (k, n(v), part(k)) for k, v in lack))
         if skip: return text + '. 빼고 묻는다고 한 %s은(는) 셈에 넣지 않음' % '·'.join(sorted(skip))
         if total == left: return '%s학점(%s − %s) — %s' % (n(total), n(std), n(sum(got.values())), text.split(' — ', 1)[1])      # [12-26 F502] '… = 36학점을 뺀 값과 같음'의 36을 남은 학점으로 읽음
-        over = max(0, got.get('교양', 0) - ge) + (sum(max(0, v - need[a]) for a, v in split.items()) if split else max(0, got.get('전공', 0) - major)); head = '. 합계만 보면 졸업학점 %s학점%s' % (n(std), '까지 %s학점이지만' % n(left) if left > 0 else '을 넘지만' if left < 0 else '을 채우지만')
-        if over and (rest or 0) < free: return text + head + ', 기준을 넘긴 교양·전공 %s학점이 졸업 잔여학점에 들어가는지는 원문이 정하지 않음' % n(over)
+        head = '. 합계만 보면 졸업학점 %s학점%s' % (n(std), '까지 %s학점이지만' % n(left) if left > 0 else '을 넘지만' if left < 0 else '을 채우지만')
         return text + head + (', 전공필수와 전공선택은 따로 채워야 함' if apart else ', 교양·전공·졸업 잔여학점의 기준은 구분마다 따로 채워야 함')
     text = line(said)
     if not text: return note
@@ -854,6 +859,7 @@ def _said_left(kg, note, sel):
     if full: text += '. 다 채웠다고 말한 %s은 기준 학점(%s)을 채운 것으로 셈' % ('·'.join(sorted(full)), '·'.join('%s %s' % (a, n(need[a])) for a in sorted(full)))
     if rest_of: text += '. 말한 총학점에서 교양과 전공을 뺀 %s학점은 자유선택으로 셈' % n(rest_of)
     if unsaid: text += '. 말하지 않은 %s은 이수한 것이 없다고 본 값이라, 이수한 것이 있으면 그만큼 줄어듦' % '·'.join(unsaid) if unsaid != ['자유선택'] else '. 자유선택을 이수한 것이 있으면 그만큼 줄어듦'
+    if used[0]: text += '. ' + USUAL   # [12-28]
     return dict(note, **{'계산': [{'계산': '졸업까지 남은 학점', '답': text}] + list(note.get('계산') or [])})
 
 

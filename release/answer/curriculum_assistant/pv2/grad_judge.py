@@ -28,6 +28,7 @@ TERM = re.compile(r'^(?:[12](?:학기)?|(?:하계|동계|여름|겨울)(?:계절
 NUM = re.compile(r'^\d+(?:\.\d+)?$')
 SEM_LINE = re.compile(r'신청\s*/\s*취득학점\s*:\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)(?:\s*평점평균\s*\d?\s*:\s*(\d+(?:\.\d+)?))?')   # 와글 글의 '평점평균2 : 3.80' 꼴도
 TERM_AT = re.compile(r'((?:19|20)\d{2})\s*[\t\n]\s*([^\t\n]{1,8}?)\s*(?=[\t\n])')   # 학기 요약 줄이 어느 학기 것인지: 그 앞의 마지막 과목 행
+REST_NOTE = '기준을 넘긴 교양·전공 학점을 넣어 셈함. 교육과정 자료에 직접 적혀 있지 않은 셈이라 학과에 확인 필요'   # [12-28]
 CATS = ('확대교양', '균형교양', '기초교양', '전공필수', '전공선택', '전공기초', '자유선택', '일반선택', '비교과', '교직')
 
 
@@ -573,23 +574,14 @@ def judge(kg, transcript, jolup=None):
     elect_sum = R.sum_req(MAJOR, [R.credit_req(R.a('최소전공 전공선택')), R.credit_req(R.a('심화전공 전공선택'))])
     if elect_sum: credits('전공선택 학점', elect_sum, sub['전공선택'])
 
-    # 졸업 잔여학점: 자유선택 교과목으로 채움. 교양 기준을 넘겨 상한까지 이수한 학점·전공 기준을 넘긴 학점이 들어가는지는 그래프에 '원문이 정하지 않음'.
+    # 졸업 잔여학점: [12-28 사용자 결정] 자유선택과, 기준을 넘겨 이수한 교양(인정 상한까지)·전공 학점으로 채움. 자료에 직접 적힌 셈이 아니라 넘긴 학점으로 채운 답에는 REST_NOTE를 붙임(지식그래프에는 넣지 않음).
     grem = R.credit_req(R.a('졸업 잔여학점'))
     need = R.value(grem)
     ge_extra = max(0, ge_count - R.value(ge_min))
     major_extra = max(0, major - R.value(major_id))
-    if free >= need:
-        add('졸업 잔여학점', grem, '%s학점 이상(자유선택 교과목)' % need, '자유선택 %s학점' % _num(free), True)
-    elif free + ge_extra + major_extra >= need:
-        why = [o['세부'] for o in R.opens(grem, '잔여학점 인정')]
-        add('졸업 잔여학점', grem, '%s학점 이상(자유선택 교과목)' % need,
-            '자유선택 %s학점, 교양 기준을 넘긴 %s학점, 전공 기준을 넘긴 %s학점' % (_num(free), _num(ge_extra), _num(major_extra)), None,
-            note='자유선택만으로는 %s학점 모자람. 기준을 넘긴 교양·전공 학점이 잔여학점에 들어가는지는 원문이 정하지 않음. 자유선택 교과목을 %s학점 더 들으면 그와 상관없이 채워짐' % (_num(need - free), _num(need - free)),
-            원문이_정하지_않은_것=why)
-    else:   # [12-24 정답기준2-1] 부족은 기준에서 자유선택을 뺀 값. 넘긴 교양·전공까지 넣어 본 값은 이름을 붙여 따로(전에는 두 값이 섞여 '18 중 6 이수, 4 부족')
-        add('졸업 잔여학점', grem, '%s학점 이상(자유선택 교과목)' % need, '자유선택 %s학점' % _num(free), False, short=need - free,
-            note=('넘긴 교양·전공 %s학점이 들어간다고 쳐도 %s학점 모자람(들어가는지는 원문이 정하지 않음)'
-                  % (_num(ge_extra + major_extra), _num(need - free - ge_extra - major_extra))) if ge_extra + major_extra else None)
+    extra = ge_extra + major_extra
+    if free >= need or not extra: add('졸업 잔여학점', grem, '%s학점 이상(자유선택 교과목)' % need, '자유선택 %s학점' % _num(free), free >= need, short=max(0, need - free))
+    else: add('졸업 잔여학점', grem, '%s학점 이상(자유선택과, 기준을 넘긴 교양·전공)' % need, '%s학점(%s)' % (_num(free + extra), ' + '.join('%s %s' % (k, _num(v)) for k, v in (('자유선택', free), ('기준을 넘긴 교양', ge_extra), ('기준을 넘긴 전공', major_extra)) if v)), free + extra >= need, short=max(0, need - free - extra), note=REST_NOTE)
 
     # 확인하지 못한 요건: 졸업학점 요건 노드에 '원문이 정하지 않음'으로 적힌 이수 의무(졸업인증·평점 기준 등)
     for o in R.opens(total_id, '이수 의무') + R.opens(total_id, '최소 재학 학기'):
@@ -642,8 +634,9 @@ def judge(kg, transcript, jolup=None):
         after = min(cap, ge_total + ge_more) + major + major_more + free + free_short
         return _num(ge_more + major_more + free_short + max(0, total - after))
     over = max(0, min(cap, ge_total + ge_more) - R.value(ge_min)) + max(0, major + major_more - R.value(major_id))   # 더 들은 뒤에 넘치는 교양·전공(지금 넘긴 것만 빼면 앞으로 넘칠 몫이 빠져 크게 나옴)
-    need_more = {'최소': more(max(0, need - free)), '넘긴 학점이 잔여학점에 들어간다면': more(max(0, need - free - over))}
-    by_part = {'교양 학점': _num(ge_more), '기초교양 학점': _num(b_short), '균형교양 학점': _num(l_short), '전공 학점': _num(major_more), '졸업학점': need_more['최소']}   # [12-25 F199] 묶는 요건의 합계는 찼어도 그 안의 요건이 비면 더 들어야 하는 학점
+    need_more = {'최소': more(max(0, need - free - over))}; filled = min(over, max(0, need - free))
+    if filled: result['넘긴 학점으로 채운 잔여학점'] = _num(filled)   # [12-28]
+    by_part = {'교양 학점': _num(ge_more), '기초교양 학점': _num(b_short), '균형교양 학점': _num(l_short), '전공 학점': _num(major_more), '졸업 잔여학점': _num(max(0, need - free - over)), '졸업학점': need_more['최소']}   # [12-25 F199] 묶는 요건의 합계는 찼어도 그 안의 요건이 비면 더 들어야 하는 학점
     result.update({'모든 요건을 채우는 데 더 들어야 할 학점': need_more, '구분마다 더 들어야 하는 최소 학점': by_part, '결론': verdict, '요건별': rows, '확인하지 못한 요건': unsure,
                    '학점 합계': {'교양 이수': _num(ge_total), '교양 인정': _num(ge_count), '전공': _num(major), '자유선택': _num(free),
                               '인정 학점': _num(recognized), **{k: _num(v) for k, v in sub.items()},

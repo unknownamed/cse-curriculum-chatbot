@@ -42,7 +42,6 @@ def fill(kg, result, courses, items):
                     put('균형교양-' + N[p]['name'], min([n['attrs']['credits'] for code, n in base.courses.items() if n['attrs'].get('credits') and (R.course_area.get(n['attrs'].get('code')) or R.course_area.get(code)) == p] or [0]), N[p]['name'] + ' 영역 과목')
         if len(more) > before: res = judge(); rows = _rows(res)
         lack = (rows.get(item) or {}).get('부족') or 0
-        if item == '졸업 잔여학점': lack = max(0, (S._std(rows.get(item)) or 0) - ((res.get('학점 합계') or {}).get('자유선택') or 0))   # 넘긴 교양·전공으로 갈리는 학생도 자유선택으로 채운 것으로
         if lack:
             cls = _CLASS[item]; put(cls + ('-' + N[base.targets(R.a(cls), '구성')[0]]['name'] if cls == '균형교양' else ''), lack, '(가정) %s %s학점' % (cls, _n(lack))); res = judge()
     return res, more
@@ -166,7 +165,7 @@ def _left(res):
     for top, name in _TOPS[:2]:
         inner = _lacks(res, top)
         if inner or _val(least.get(top)): out.append((name, _val(least.get(top)), inner))
-    lack = max(0, (S._std(rows.get('졸업 잔여학점')) or 0) - _val((res.get('학점 합계') or {}).get('자유선택')))
+    lack = _val(least.get('졸업 잔여학점'))   # [12-28]
     if lack: out.append((_TOPS[2][1], lack, []))
     return out
 
@@ -194,7 +193,7 @@ def _text(kg, result, courses, kinds, what, tail):
     if any(i not in _CLASS for _n_, i in kinds): return None
     res, more = fill(kg, result, courses, [i for _n_, i in kinds]); rows = _rows(res)
     if not rows: return None
-    name = '·'.join(n for n, _i in kinds); obj = name + ('을' if (ord(name[-1]) - 44032) % 28 else '를'); parts = _left(res); need = res.get('모든 요건을 채우는 데 더 들어야 할 학점') or {}; total, alt = _val(need.get('최소')), _val(need.get('넘긴 학점이 잔여학점에 들어간다면')); whole = _val((rows.get('졸업학점') or {}).get('부족'))
+    name = '·'.join(n for n, _i in kinds); obj = name + ('을' if (ord(name[-1]) - 44032) % 28 else '를'); parts = _left(res); need = res.get('모든 요건을 채우는 데 더 들어야 할 학점') or {}; total, alt = _val(need.get('최소')), _val(need.get('최소')); whole = _val((rows.get('졸업학점') or {}).get('부족'))
     lack, over = S._rest(kg, res, {}); open_ = 0 < lack <= over; hard = [p for p in parts if not (open_ and p[0] == _TOPS[2][1])]; std = _n(S._std(rows.get('졸업학점')) or 0)
     note = '. 기준을 넘겨 이수한 교양·전공이 졸업 잔여학점에 들어간다면 %s학점(들어가는지는 원문이 정하지 않음)' % _n(alt) if alt != total else '. 합계만 보면 졸업학점 %s학점까지 %s학점' % (std, _n(whole)) if whole != total else ''
     if isinstance(what, tuple):   # '전필이랑 전선만 채우면 전공은 끝이야?'

@@ -487,11 +487,13 @@ def _parts(result, engine, left, same=False, kg=None, after=None):
     """[12-25 F178] '남은 학점 얼마야?'·'넘은 건 어디서 넘은 거야?' — 졸업학점을 이루는 세 부분(교양·전공·자유선택)에서 각각 얼마인지. 안쪽 요건(균형교양 등)의 넘은 학점까지 더해 설명하던 것. 세 기준의 합이 졸업학점 기준과 같을 때만."""
     num = lambda v: int((re.search(r'\d+', str(v or '')) or [0])[0]); total = result.get('학점 합계') or {}
     got = {'교양 학점': total.get('교양 인정'), '전공 학점': total.get('전공'), '졸업 잔여학점': total.get('자유선택')}
+    extra = sum(max(0, (got[n] or 0) - num((engine.get(n) or {}).get('기준'))) for n in ('교양 학점', '전공 학점')) if got['졸업 잔여학점'] is not None and got['졸업 잔여학점'] < num((engine.get('졸업 잔여학점') or {}).get('기준')) else 0   # [12-28] 넘긴 몫은 잔여학점으로 셈
+    if extra: got['졸업 잔여학점'] += extra
     if any(n not in engine or v is None for n, v in got.items()) or sum(num(engine[n].get('기준')) for n in got) != num(engine['졸업학점'].get('기준')): return {}
     def line(name, have):
         need = num(engine[name].get('기준')); d = have - need
-        return '기준 %s학점 | 학생 %s학점 | %s' % (need, G._num(have), '%s학점 부족' % G._num(-d) if d < 0 else '%s학점 넘음' % G._num(d) if d else '딱 맞음')
-    out = {'졸업학점을 이루는 세 부분': {{'졸업 잔여학점': '졸업 잔여학점(자유선택)'}.get(n, n): line(n, v) for n, v in got.items()}}
+        return '기준 %s학점 | 학생 %s학점 | %s' % (need, G._num(have), '%s학점 부족' % G._num(-d) if d < 0 else '%s학점 넘음%s' % (G._num(d), '(졸업 잔여학점으로 셈)' if extra and name != '졸업 잔여학점' else '') if d else '딱 맞음') + (' (자유선택 %s + 기준을 넘긴 교양·전공 %s)' % (G._num(have - extra), G._num(extra)) if extra and name == '졸업 잔여학점' else '')
+    out = {'졸업학점을 이루는 세 부분': {({} if extra else {'졸업 잔여학점': '졸업 잔여학점(자유선택)'}).get(n, n): line(n, v) for n, v in got.items()}}
     more = result.get('모든 요건을 채우는 데 더 들어야 할 학점') or {}; low, alt, short = more.get('최소'), more.get('넘긴 학점이 잔여학점에 들어간다면'), engine['졸업학점'].get('부족') or 0
     if left and low and low != short:
         out['모든 요건을 채우려면 더 들어야 하는 최소 학점'] = '%s학점(졸업학점 부족 %s학점보다 큼 — 요건마다 따로 채워야 하기 때문)%s' % (low, short, ' | 기준을 넘긴 교양·전공 학점이 졸업 잔여학점에 들어간다면 %s학점(들어가는지는 원문이 정하지 않음)' % alt if alt not in (None, low) else '')

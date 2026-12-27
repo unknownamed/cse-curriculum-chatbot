@@ -89,7 +89,15 @@ def _pairs(q):
     return [x[:3] for x in out]
 
 
-def _rest(kg, result, adds):
+def _rest(kg, result, adds):   # [12-28] 기준을 넘긴 교양·전공까지 넣고도 모자란 졸업 잔여학점
+    lack, over = _rest_raw(kg, result, adds); return max(0, lack - over), 0
+
+
+def uses_over(kg, result, adds):   # 넘긴 학점으로 잔여학점을 채우는 셈인지
+    lack, over = _rest_raw(kg, result, adds); return lack > 0 and over > 0
+
+
+def _rest_raw(kg, result, adds):
     """adds(요건 이름 → 학점)만큼 더 들은 뒤의 졸업 잔여학점 → (자유선택만 세어 모자란 학점, 기준을 넘긴 교양·전공 학점). 판정(grad_judge)과 같은 셈.
     [12-25 F350] 총학점이 130을 넘은 학생은 이 줄이 '확인하지 못함'이라 모자란 6학점을 빼고 '모두 채워짐'이라고 하던 것."""
     rows, tot = _rows(result), result.get('학점 합계') or {}; free, ge, major = (_std(rows.get(k)) for k in ('졸업 잔여학점', '교양 학점', '전공 학점'))
@@ -109,7 +117,7 @@ def remain(kg, result, n=0, item=None, parts=None):
         rest = max(need[0] - (n if item in inside else 0), sum(max(0, (_need(result, i) or (0, 0))[1] - (n if item == i else 0)) for i in subs) - (n if item == top else 0), 0); total += rest
         if parts is not None and rest: parts.append('%s %s학점' % (top.split()[0], _n(rest)))
         have = (tot.get('교양 이수' if top == '교양 학점' else '전공') or 0) + (n if item in inside else 0) + rest; over += max(0, (min(cap, have) if top == '교양 학점' and cap is not None else have) - (_std(rows.get(top)) or 0))   # 모자란 것을 채우면서 기준을 넘기는 몫까지(엔진과 같은 셈)
-    lack = _rest(kg, result, {item: n} if item else {})[0]; total += lack; alt = total - min(lack, over)
+    lack = max(0, _rest_raw(kg, result, {item: n} if item else {})[0] - over); total += lack; alt = total
     if parts is not None and lack: parts.append('졸업 잔여학점(자유선택) %s학점' % _n(lack))
     return (total, alt, gone) if item else (max(0, total - n), max(0, alt - n), gone)
 
@@ -148,8 +156,8 @@ def _still(kg, result, adds):
 
 def _free_note(result, lack, over, adds):
     """[12-26 F356] '전공 3학점이랑 교양 3학점 더 들으면 졸업돼?'에 자유선택 6학점에 전공 3학점을 더해 9학점이라고 다시 셈 — 설명을 괄호에서 꺼내 제 칸으로."""
-    now, std = _n((result.get('학점 합계') or {}).get('자유선택') or 0), _n(_std(_rows(result).get('졸업 잔여학점')) or 0); plus = adds.get('졸업 잔여학점') or 0
-    return '자유선택 %s학점%s — 기준 %s학점까지 %s학점 모자람%s%s' % (now, ' + %s학점' % _n(plus) if plus else ' 그대로', std, _n(lack), '' if plus else '. 전공·교양을 더 들어도 자유선택은 늘지 않음', '. 기준을 넘긴 교양·전공 %s학점이 여기에 들어간다고 쳐도 %s학점 모자람(들어가는지는 원문이 정하지 않음)' % (_n(over), _n(lack - over)) if over else '')
+    kg = adds.pop('kg'); std = _n(_std(_rows(result).get('졸업 잔여학점')) or 0); plus = adds.get('졸업 잔여학점') or 0; free = ((result.get('학점 합계') or {}).get('자유선택') or 0) + plus; extra = _rest_raw(kg, result, adds)[1]
+    return '자유선택 %s학점%s — 기준 %s학점까지 %s학점 모자람' % (_n(free), '과 기준을 넘긴 교양·전공 %s학점을 더해 %s학점' % (_n(extra), _n(free + extra)) if extra else '', std, _n(lack))
 
 
 def _target(kg, q, names, pairs, result):
@@ -159,7 +167,7 @@ def _target(kg, q, names, pairs, result):
     if not std: return {}
     cap = kg.nodes[kg.by_role('credit_cap')]['attrs'].get('value'); vals = [(n, i, min(v, cap) if n == '교양' else v) for (n, i), (_k, v, _e) in zip(names, pairs)]; total = sum(v for _n_, _i, v in vals)
     each = ['%s %s학점은 기준 %s학점 이상%s' % (n, _n(v), _n(_std(rows.get(i))), '을 채움' if v >= _std(rows.get(i)) else '에 %s학점 모자람' % _n(_std(rows.get(i)) - v)) for n, i, v in vals if _std(rows.get(i))]
-    return {'말한 만큼만 채운다면(지금 학점에 더한 값이 아님)': {'답': '%s = %s학점 — %s 기준 %s학점 이상%s' % (' + '.join('%s %s' % (n, _n(v)) for n, _i, v in vals), _n(total), big, _n(std), '을 채움' if total >= std else '에 %s학점 모자람%s' % (_n(std - total), '(졸업 잔여학점, 곧 자유선택으로 채울 몫이 따로 있음)' if big == '졸업학점' and '자유선택' not in kinds else '')), '구분마다': '. '.join(each)}}
+    return {'말한 만큼만 채운다면(지금 학점에 더한 값이 아님)': {'답': '%s = %s학점 — %s 기준 %s학점 이상%s' % (' + '.join('%s %s' % (n, _n(v)) for n, _i, v in vals), _n(total), big, _n(std), '을 채움' if total >= std else '에 %s학점 모자람%s' % (_n(std - total), '(졸업 잔여학점 — 자유선택이나 기준을 넘긴 교양·전공으로 더 채울 몫)' if big == '졸업학점' and '자유선택' not in kinds else '')), '구분마다': '. '.join(each)}}
 
 
 def more_each(kg, user, result, after):
@@ -207,7 +215,8 @@ def more_each(kg, user, result, after):
                 out['답'] = '졸업 요건을 모두 채우지는 못함 — 더 들어도 모자란 것: %s' % ', '.join(sure) if sure else '졸업 요건을 모두 채우는지 확정할 수 없음 — %s' % open_ if open_ else '더 듣는 과목이 남은 요건(%s)에 맞아야 모두 채워짐' % ', '.join(maybe) if maybe else '확인한 요건은 모두 채워짐(확인하지 못한 요건은 따로 있음)'
                 out['총학점'] = s
             elif sure: out['그래도 모자란 것'] = ', '.join(sure)
-            if lack > over: out['졸업 잔여학점은'] = _free_note(res, lack, over, adds_)
+            if lack > over: out['졸업 잔여학점은'] = _free_note(res, lack, over, {**adds_, 'kg': kg})
+            if uses_over(kg, res, adds_): out['셈한 방법'] = G.REST_NOTE   # [12-28]
             if maybe and (sure or open_ or not grad): out['맞는 과목을 들어야 채워지는 것'] = ', '.join(maybe)
             if open_ and (sure or not grad): out['원문이 정하지 않아 갈리는 것'] = open_
         return out
@@ -243,6 +252,7 @@ def _need(result, item):
     """(합계에서 모자란 학점, 그 안의 요건까지 채우는 최소 학점). 기준 줄이 없는 구분이면 None."""
     r = _rows(result).get(item)
     if not r or not item.endswith('학점'): return None
+    if item == '졸업 잔여학점': return r.get('부족') or 0, (result.get('구분마다 더 들어야 하는 최소 학점') or {}).get(item) or 0   # [12-28] 다른 요건을 채우며 넘칠 몫까지 뺀 값
     lack = r.get('부족') or 0; return lack, max(lack, (result.get('구분마다 더 들어야 하는 최소 학점') or {}).get(item) or 0)
 
 

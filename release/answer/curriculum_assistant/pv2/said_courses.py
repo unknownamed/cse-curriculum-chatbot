@@ -3,6 +3,7 @@
 값은 '말씀하신 과목 기준'이고, 말하지 않은 과목은 셈에 없다는 것을 함께 적는다. 규칙·기준값은 그래프에서 읽는다."""
 import re
 from decimal import Decimal
+from . import general_fix as GX
 
 KEY = '말씀하신 과목 기준 계산'
 _JOIN = r'(?:이랑|랑|하고|이고|이며|와|과|은|는|이|가|을|를|도|만|까지|에서는|에서|으로|로|의|요|이요|인데|이야|야|예요|이에요|입니다|이랑은|정도)'
@@ -174,7 +175,7 @@ def compute(kg, names, asked):
     if not rows: return None
     done = whole and all(r['결과'] == '충족' for r in rows)
     out = {'기준': '%s 교육과정, 말씀하신 과목만 셈함' % kg.curriculum['연도'], '이수했다고 말씀하신 과목': ['%s(%s%s, %s학점)' % (n['name'], kind(n), ' ' + area(n) if area(n) else '', _n(cr(n))) for n in cs], '요건별': rows, '셈에 없는 것': '말씀하지 않은 과목은 들었는지 알 수 없어 넣지 않음 — 답에 "말씀하신 과목 기준"이라고 밝힘'}
-    if done: out['결론'] = '말씀하신 내용이 맞다면 위 요건은 모두 충족(졸업 확정은 아님). 졸업 잔여학점 %s학점(자유선택 교과목)은 말씀하신 교양·전공 과목만으로는 채웠는지 확인하지 못함' % val('R.GRAD.REMAIN')
+    if done: out['결론'] = '말씀하신 내용이 맞다면 위 요건은 모두 충족(졸업 확정은 아님). 졸업 잔여학점 %s학점은 기준을 넘긴 교양·전공 학점으로 채운 것으로 셈함. %s' % (val('R.GRAD.REMAIN'), GX.USUAL)
     return out
 
 

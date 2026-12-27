@@ -608,7 +608,9 @@ def _plus_cell(kg, q, result, after, names, n, ge_said, item=None, late=False, t
     tot = result.get('학점 합계') or {}; rows = {r['요건']: r for r in result.get('요건별') or []}; base = after[0].get('학점 합계') or {} if after else {}; lim = kg.nodes[kg.by_role('credit_cap')]['attrs'].get('value') if kg.by_role('credit_cap') else None
     key, name = _SUM_KEYS.get(names[0], (None, None)) if names else ('인정 학점', '졸업학점')
     if key not in tot: return {}
-    now, then = tot[key], base.get(key); std = (rows.get(name) or {}).get('기준'); g = G._num; end = '학점(%s%s)' % ('' if names else '졸업학점으로 인정되는 학점, ', '기준 %s' % std) if std else '학점'
+    now, then = tot[key], base.get(key); std = (rows.get(name) or {}).get('기준')
+    if name == '졸업 잔여학점': now += GSU._rest_raw(kg, result, {})[1]; then = then + GSU._rest_raw(kg, after[0], {})[1] if then is not None else None   # [12-28] 기준을 넘긴 교양·전공까지
+    g = G._num; end = '학점(%s%s)' % ('' if names else '졸업학점으로 인정되는 학점, ', '기준 %s' % std) if std else '학점'
     grow = lambda had: min(n, max(0, lim - had)) if not names and ge_said and lim is not None else n
     a, z = grow(tot.get('교양 이수') or 0), grow(base.get('교양 이수') or 0); need = int(re.search(r'\d+', str(std))[0]) if std and re.search(r'\d+', str(std)) else None
     more = lambda v: ', 기준까지 %s학점 남음' % g(need - v) if need and v < need and re.search(r'남|부족|모자|채워|차[나요지]|넘|충족|되|돼|면\s*(?:\S+\s+){0,2}?끝|필요|들어야|이수해야|졸업\s*까지', q) else ', 기준을 채움' if need and v >= need and re.search(r'채워|차[나요지]|넘|충족|되|돼|면\s*(?:\S+\s+){0,2}?끝|남|부족|모자|필요|들어야|이수해야|졸업\s*까지', q) else ''   # [12-25 F319] '12학점 들으면 130학점 채워져?'
@@ -655,7 +657,7 @@ def _plus_left(kg, q, result, after, n, item, late, std, grow):
     def one(res):
         parts = []; r = GSU.remain(kg, res, n, item, parts); had = (res.get('학점 합계') or {}).get('인정 학점')
         if r is None or had is None: return None
-        low, alt, zero = r; add = grow(res); gap = max(0, std - had - add); sums = '%s + %s = %s학점' % (g(had), g(add), g(had + add)); now = GSU.remain(kg, res)[0]
+        low, alt, zero = r; way = '. ' + G.REST_NOTE if GSU.uses_over(kg, res, {item: n} if item else {}) else ''; add = grow(res); gap = max(0, std - had - add); sums = '%s + %s = %s학점' % (g(had), g(add), g(had + add)); now = GSU.remain(kg, res)[0]
         own = next((k for k, x in _SUM_KEYS.values() if x == item), None) if item else None; has = (res.get('학점 합계') or {}).get(own) if own else None; line = next((r['기준'] for r in res.get('요건별') or [] if r['요건'] == item), None)
         gone = [c for c in kg.courses.values() if c['name'] in (next((r.get('빠진 과목') for r in res.get('요건별') or [] if r['요건'] == '전공필수 과목'), None) or []) and (c['attrs'].get('credits') or 0)] if item in ('전공 학점', '전공필수 학점') else []; must = '' if not gone else '(빠진 전공필수 %s 포함)' % '·'.join(c['name'] for c in gone) if sum(c['attrs']['credits'] for c in gone) <= n else '(빠진 전공필수부터)'
         fit = ('%s %s학점%s을 더 들은 뒤에' % (item.split(' 학점')[0], n, must) if has is None or not line else '%s %s학점%s을 더 들어 이미 이수한 %s학점 + 더 들을 %s학점 = %s학점(기준 %s)이 된 뒤에' % (item.split(' 학점')[0], n, must, g(has), n, g(has + n), re.sub(r'\([^()]*\)', '', str(line)).strip())) if item else '모자란 요건에 맞는 과목으로만 %s학점을 더 듣는다고 볼 때' % n; more = ' + 0학점 필수 과목 %s' % '·'.join(zero) if zero else ''; made = ' + '.join(parts) if item and parts and sum(float(re.search(r'([\d.]+)학점$', x)[1]) for x in parts) == float(low) else ''; inside = [x for x in (made, '기준을 넘긴 교양·전공이 졸업 잔여학점에 들어간다면 %s학점 — 들어가는지는 원문이 정하지 않음' % g(alt) if alt != low else '') if x]; opened = '(%s)' % '. '.join(inside) if inside else ''      # [12-26 F377] '전공 6학점 더 들으면 졸업돼?'에 졸업 잔여학점은 채워진다고 답함 — 무엇이 남는지도 함께
@@ -664,7 +666,7 @@ def _plus_left(kg, q, result, after, n, item, late, std, grow):
             elif zero: s = '%s 학점은 모두 채워지지만 0학점 필수 과목 %s도 이수해야 확인한 요건이 모두 채워짐(아무 과목이나 %s학점이 아님)' % (fit, '·'.join(zero), n)
             else: s = '모자란 요건에 맞는 과목으로 들어야 확인한 요건이 모두 채워짐(아무 과목이나 %s학점이 아님)' % n if now else '확인한 요건은 이미 모두 채움'
         else: s = '졸업까지 최소 %s학점%s%s 남음 — %s 구분마다의 기준까지 모두 채우는 데 남는 학점' % (g(low), opened, more, fit) if low else ('0학점 필수 과목 %s만 남음 — %s' % ('·'.join(zero), fit) if zero else '남는 학점 없음 — %s' % fit)
-        return s, '%s — 졸업학점 %s학점%s' % (sums, std, '에 %s학점 모자람' % g(gap) if gap else '을 채움') + ('. 졸업까지 남는 학점은 이 값이 아니라 위의 답' if low > gap else '') if grad or not (gap and low > gap) else '', low == gap and not (zero and not low)
+        return s + way, '%s — 졸업학점 %s학점%s' % (sums, std, '에 %s학점 모자람' % g(gap) if gap else '을 채움') + ('. 졸업까지 남는 학점은 이 값이 아니라 위의 답' if low > gap else '') if grad or not (gap and low > gap) else '', low == gap and not (zero and not low)
     got = [one(r) for r in cases]
     if any(x is None for x in got) or not grad and all(same for _s, _t, same in got): return None
     told = [s for s, _t, _same in got]; sums = [t for _s, t, _same in got]; out = {'답': told[0]} if len(told) == 1 or told[0] == told[-1] else {'답(지금 듣는 과목을 모두 통과하고 그 뒤에 더 들으면)': told[1], '지금까지 이수한 것에만 더하면': told[0]} if late else {'답(지금까지 이수한 것에 더하면)': told[0], '지금 듣는 과목까지 통과하면': told[1]}
@@ -770,7 +772,7 @@ def _buckets(kg, base, cut=0):
     basic = ['%s(%s)' % (n, rows[n].get('기준')) for n in GF.PARTS['기초교양 학점'] if (rows.get(n) or {}).get('결과') == '부족']; areas = ['%s 영역 1과목' % x for x in (rows.get('균형교양 영역') or {}).get('빠진 영역') or []]
     up = lambda item, few: max(int(-(-((GSU._need(base, item) or (0, 0))[1]) // 3)), len(few)); least = {'교양': up('기초교양 학점', basic) + up('균형교양 학점', areas), '전공': len(need)}; total, said, spare = 0, [], 0
     must = [max([float(c['attrs'].get('credits') or 0) for c in kg.courses.values() if c['name'] in str(rows[n].get('기준'))] or [3]) for n in GF.PARTS['기초교양 학점'] if (rows.get(n) or {}).get('결과') == '부족'] + [3] * len(areas)   # [12-27 F549] 꼭 들어야 하는 교양 과목의 학점
-    room = lambda name, v: 0 if not cut else float('inf') if name == '전공' or not kg.by_role('credit_cap') else max(0, kg.nodes[kg.by_role('credit_cap')]['attrs'].get('value') - ((base.get('학점 합계') or {}).get('교양 이수') or 0) - v)
+    room = lambda name, v: float('inf') if name == '전공' or not kg.by_role('credit_cap') else max(0, kg.nodes[kg.by_role('credit_cap')]['attrs'].get('value') - ((base.get('학점 합계') or {}).get('교양 이수') or 0) - v)
     for part in parts:
         name, v = re.fullmatch(r'(.+) (\d+(?:\.\d+)?)학점', part).groups(); v = float(v) if '자유선택' not in name else max(0, float(v) - cut - spare)
         k = max(int(-(-v // 3)), least.get(name, 0), len(must) + int(-(-max(0, v - sum(must)) // 3)) if name == '교양' else 0); total += k; spare += min((sum(must) + 3 * (k - len(must)) if name == '교양' else 3 * k) - v, room(name, v)) if name in least else 0   # [12-27 F549]
@@ -842,7 +844,7 @@ _LEVEL_LEFT = re.compile(r'안\s*들|못\s*들|안\s*한|못\s*한|빠진|빠졌
 
 
 _NOT_TAKEN = '에 편성된 전공 과목 가운데 이수하지 않은 것'
-_KIND_TOO = re.compile(r'(?:전공\s*필수|전필|전공\s*선택|전선)\s*(?:과목)?\s*까지(?!\s*만)(?!\s*(?:는|은)?\s*(?:(?:다|모두|전부|싹)\s*)?(?:들었|들은|이수했|이수한|했|한\s*(?:상태|거)|끝냈|끝낸|채웠|채운))')
+_KIND_TOO = re.compile(r'(?:전공\s*필수|전필|전공\s*선택|전선)\s*(?:과목)?\s*(?:까지(?!\s*만)(?!\s*(?:는|은)?\s*(?:(?:다|모두|전부|싹)\s*)?(?:들었|들은|이수했|이수한|했|한\s*(?:상태|거)|끝냈|끝낸|채웠|채운))|도\s*(?:같이|함께|포함))')
 _OTHER_LEVEL = re.compile(r'말고|빼고|빼면|제외|이외|외에|다른\s*(?:학년|학기)')
 _COLUMN = re.compile(r'학수\s*번호|과목\s*(?:번호|코드)|코드|영어|영문|이론|실기|실습\s*시간|시수|시간|능력|역량|표시|※')   # 목록에 없고 조회 행에만 있는 칸   # [12-27 F581] '전선까지 다' — 그 구분도 넣어서 모두라는 말(그 구분만이 아님)
 _CALC = re.compile(r'학점|채우|채워|충족|넘[어으나는]|(?:다|모두|전부)\s*(?:들으면|듣고|듣는다면|이수하면)|(?<!\d)\d{2,3}(?!\d)|제일|가장')   # [12-27 F550] 목록이 답이 아니라 과목의 학점을 더하거나 견주어야 하는 말

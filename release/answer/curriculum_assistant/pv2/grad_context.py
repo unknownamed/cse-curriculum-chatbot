@@ -1133,6 +1133,7 @@ def attach_t(user, grad, route, route_note, sel, *, kg, said, conversation_id, s
         return attach(user, grad, route, route_note, sel, kg=kg, said=said, conversation_id=conversation_id), route
     result, courses = grad
     after = C.after_pass(kg, state, result, courses)
+    sel['넘긴 학점으로 셈'] = any(r.get('넘긴 학점으로 채운 잔여학점') for r in [result, *([after[0]] if after else [])])   # [12-28]
     tab = C.table(kg, state, result, courses, detail=True, fill=True, names=t == OWN)
     asks = [str(m.get('content') or '') for m in conversation or [] if m.get('role') == 'user'][-1:] + [str(user.get('질문') or '')]
     left = bool(grad_focus.LEFT.search(asks[-1])) and not re.search(r'잔여|자유\s*선택|자선', ' '.join(asks))   # [12-25 F170·F174]

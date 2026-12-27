@@ -1860,6 +1860,23 @@ $('gj-judge').addEventListener('click',async()=>{
 });
 $('gj-back2').addEventListener('click',()=>step(2));
 const judge26=base=>api('/api/grad/judge',{transcript:{...parsed,admission_year:base},jolup:jolup?{...jolup,...(jolup['입학년도']?{'입학년도':base}:{}),...(jolup['적용년도']?{'적용년도':base}:{})}:null});
+/* 횟수 요건은 채웠는지를 말로: 부족한 요건의 요약(brief)에서는 이미 채운 것을 뺀다 */
+const gjWhy=(r,brief)=>String(r['설명']||'').split('; ').map(s=>{const m=/^(\S+) 이수 (\d+)회\((\d+)회 이상\)$/.exec(s);if(!m)return s;return +m[2]>=+m[3]?(brief?'':`${m[1]}은 충족(${m[2]}회 이수, ${m[3]}회 이상)`):`${m[1]} ${m[2]}회 이수(${m[3]}회 이상 필요)`;}).filter(Boolean).join('; ');
+/* 더 따야 할 학점: 무엇 몇 학점인지. 기준을 넘긴 교양·전공은 자유선택 자리를 채운 것으로 계산했다고 밝힌다 */
+const gjMore=(j,a)=>{
+  const part=j['구분마다 더 들어야 하는 최소 학점']||{},sum=j['학점 합계']||{},used=j['넘긴 학점으로 채운 잔여학점'],r1=x=>Math.round(x*10)/10;
+  const ge=+part['교양 학점']||0,ma=+part['전공 학점']||0,free=r1(a-ge-ma),bits=[['교양',ge],['전공',ma],['자유선택',free]].filter(x=>x[1]>0);
+  let text=`요건을 모두 채우려면 적어도 ${a}학점을 더 따야 합니다(지금 듣는 과목 포함).`+(bits.length?` ${bits.map(x=>x[0]+' '+x[1]+'학점').join(' + ')}입니다.`:'');
+  return used?text+' '+gjOver(j):text;
+};
+/* 기준보다 더 이수한 학점을 자유선택 자리로 센 것을 밝히는 말 */
+const gjOver=j=>{
+  const sum=j['학점 합계']||{},r1=x=>Math.round(x*10)/10;
+  const base=n=>{const r=(j['요건별']||[]).find(x=>x['요건']===n),m=/^(\d+)학점 이상/.exec((r||{})['기준']||'');return m?+m[1]:null;};
+  const over=[['교양','교양 학점',sum['교양 인정']],['전공','전공 학점',sum['전공']]].map(([n,row,v])=>[n,base(row),v]).filter(x=>x[1]!=null&&x[2]>x[1]).map(x=>`${x[0]} ${r1(x[2]-x[1])}학점(기준 ${x[1]}학점)`);
+  const text=over.length?`기준보다 더 이수한 ${over.join('과 ')}은 자유선택 자리를 채운 것으로 계산했습니다.`:'부족한 요건을 채우다 기준을 넘기는 학점은 자유선택 자리를 채운 것으로 계산했습니다.';
+  return text+' 이 계산은 교육과정 자료에 직접 적혀 있지 않으니 학과에 확인하세요.';
+};
 function renderJudged(box,j,notices){
   box.replaceChildren();
   const checks=(notices||[]).filter(n=>n['종류']==='확인');
@@ -1882,16 +1899,17 @@ function renderJudged(box,j,notices){
   }
   if(as26&&parsed)head.append(Object.assign(document.createElement('p'),{className:'gj-real',textContent:`${base}학번 기준으로 계산해 본 결과입니다. ${parsed.admission_year}학번에게 실제로 적용되는 기준은 다를 수 있습니다.`}));
   const short=(j['요건별']||[]).filter(r=>r['결과']==='부족');
-  if(short.length){const ul=document.createElement('ul');ul.className='gj-short';short.forEach(r=>{const li=document.createElement('li');li.append(Object.assign(document.createElement('b'),{textContent:r['요건']}),' — '+([r['부족']?`${r['부족']}학점 부족`:'',r['빠진 과목']?.length?'빠진 과목 '+r['빠진 과목'].join(', '):'',r['빠진 영역']?.length?'빠진 영역 '+r['빠진 영역'].join(', '):''].filter(Boolean).join(' · ')||r['기준']));if(r['설명'])li.append(Object.assign(document.createElement('small'),{textContent:' '+r['설명']}));ul.append(li);});head.append(ul);
-    const more=j['모든 요건을 채우는 데 더 들어야 할 학점']||{},a=more['최소'],b=more['넘긴 학점이 잔여학점에 들어간다면'];   // [12-24 성적표계산-8] 지금까지 딴 학점에서 셈
-    if(a>0)head.append(Object.assign(document.createElement('p'),{className:'gj-more',textContent:`요건을 모두 채우려면 적어도 ${a}학점을 더 따야 합니다(지금 듣는 과목 포함).${b!=null&&b<a?` 기준을 넘긴 교양·전공 학점이 졸업 잔여학점으로 인정된다면 ${b}학점입니다(인정되는지는 원문이 정하지 않음).`:''}`}));}
+  if(short.length){const ul=document.createElement('ul');ul.className='gj-short';short.forEach(r=>{const li=document.createElement('li');li.append(Object.assign(document.createElement('b'),{textContent:r['요건']}),' — '+([r['부족']?`${r['부족']}학점 부족`:'',r['빠진 과목']?.length?'빠진 과목 '+r['빠진 과목'].join(', '):'',r['빠진 영역']?.length?'빠진 영역 '+r['빠진 영역'].join(', '):''].filter(Boolean).join(' · ')||r['기준']));const w=r['요건']==='졸업 잔여학점'&&j['넘긴 학점으로 채운 잔여학점']?'':gjWhy(r,true);if(w)li.append(Object.assign(document.createElement('small'),{textContent:' '+w}));ul.append(li);});head.append(ul);
+    const more=j['모든 요건을 채우는 데 더 들어야 할 학점']||{},a=more['최소'];   // [12-24 성적표계산-8] 지금까지 딴 학점에서 셈
+    if(a>0)head.append(Object.assign(document.createElement('p'),{className:'gj-more',textContent:gjMore(j,a)}));}
+  else if(j['넘긴 학점으로 채운 잔여학점'])head.append(Object.assign(document.createElement('p'),{className:'gj-more',textContent:gjOver(j)}));
   box.append(head);
   if(j['결론']==='판정하지 않음')return;
   const wrap=document.createElement('div');wrap.className='gj-table-wrap';const table=document.createElement('table');table.className='gj-table res';
   table.innerHTML='<thead><tr><th>요건</th><th>기준</th><th>내 이수</th><th>결과</th></tr></thead>';
   const tb=document.createElement('tbody');
   j['요건별'].forEach(r=>{const tr=document.createElement('tr');tr.className='r-'+(RESULT_CLASS[r['결과']]||'unk');
-    const more=[r['부족']?`${r['부족']}학점 부족`:'',r['빠진 과목']?.length?'빠진 과목: '+r['빠진 과목'].join(', '):'',r['빠진 영역']?.length?'빠진 영역: '+r['빠진 영역'].join(', '):'',r['설명']||''].filter(Boolean).join(' · ');
+    const more=[r['부족']?`${r['부족']}학점 부족`:'',r['빠진 과목']?.length?'빠진 과목: '+r['빠진 과목'].join(', '):'',r['빠진 영역']?.length?'빠진 영역: '+r['빠진 영역'].join(', '):'',gjWhy(r)].filter(Boolean).join(' · ');
     [r['요건'],r['기준'],r['학생']].forEach(v=>tr.append(Object.assign(document.createElement('td'),{textContent:v??''})));
     const td=document.createElement('td');const b=document.createElement('span');b.className='gj-badge '+(RESULT_CLASS[r['결과']]||'unk');b.textContent=r['결과'];td.append(b);if(more)td.append(Object.assign(document.createElement('small'),{textContent:more}));tr.append(td);
     tr.title=(r['근거']||[]).join(' · ');tb.append(tr);});
@@ -1929,7 +1947,7 @@ window.gjRecord=(host,payload)=>{
     box.append(grid(judged?['요건','기준','내 값','결과']:['구분','내 값'],rec['요건'].map(r=>{
       if(!judged)return line([r['요건'],r['내 값']]);
       const cell=mk('span');cell.append(badge(r['결과']));
-      const more=[r['부족']?`${r['부족']}학점 부족`:'',r['빠진 과목']?.length?'빠진 과목: '+r['빠진 과목'].join(', '):'',r['빠진 영역']?.length?'빠진 영역: '+r['빠진 영역'].join(', '):'',r['설명']||''].filter(Boolean).join(' · ');
+      const more=[r['부족']?`${r['부족']}학점 부족`:'',r['빠진 과목']?.length?'빠진 과목: '+r['빠진 과목'].join(', '):'',r['빠진 영역']?.length?'빠진 영역: '+r['빠진 영역'].join(', '):'',gjWhy(r)].filter(Boolean).join(' · ');
       if(more)cell.append(mk('small',more));return line([r['요건'],r['기준'],r['내 값'],cell]);})));
     rec['요건'].filter(r=>r['들은 과목']?.length).forEach(r=>{const d=mk('details');d.append(mk('summary',`${r['요건']} · 들은 과목 ${new Set(r['들은 과목'].map(c=>c['과목명'])).size}개`),grid(['과목','학기','학점','성적'],courseRows(r['들은 과목'])));box.append(d);});
   }
