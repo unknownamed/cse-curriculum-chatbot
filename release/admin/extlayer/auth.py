@@ -52,7 +52,12 @@ class Auth:
     def configured(self):
         return bool(self._users())
 
+    def many(self):
+        return len(self._users()) > 1
+
     def login(self, name, password, addr):
+        if not name:                      # 이름을 안 적으면 하나뿐인 계정으로 본다(잠금도 그 계정 이름으로 센다)
+            names = list(self._users()); name = names[0] if len(names) == 1 else ''
         now = time.time()
         key = (addr, name)
         with self.lock:

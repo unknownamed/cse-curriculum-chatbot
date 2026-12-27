@@ -92,13 +92,13 @@ class Admin:
             got, err = self.auth.login(str(req.get('user') or ''), req.get('password'), self._addr(h))
             if err:
                 self.store.audit(str(req.get('user') or '')[:32], 'login_failed', None, reason=err)
-                return self._json(h, 429 if err == 'LOCKED' else 401, {'error': err, 'configured': self.auth.configured()})
+                return self._json(h, 429 if err == 'LOCKED' else 401, {'error': err, 'configured': self.auth.configured(), 'need_name': self.auth.many()})
             self.store.audit(got['user'], 'login', None)
             return self._json(h, 200, {'user': got['user'], 'csrf': got['csrf']}, cookie=got['token'])
         token = self._token(h)
         s = self.auth.session(token)
         if s is None:
-            return self._json(h, 401, {'error': 'LOGIN_REQUIRED', 'configured': self.auth.configured()})
+            return self._json(h, 401, {'error': 'LOGIN_REQUIRED', 'configured': self.auth.configured(), 'need_name': self.auth.many()})
         user = s['user']
         if method == 'POST' and h.headers.get('X-CSRF-Token') != s['csrf']:
             return self._json(h, 403, {'error': 'CSRF'})
