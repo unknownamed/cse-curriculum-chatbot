@@ -93,8 +93,8 @@ def course_props(kg, n):
     # [cons_20261124h, 고칠 것 P42] 과목표 값은 칸 이름이 아니라 원천 속성 ID로 읽는다(그래프 c4부터 칸 이름이 그 표의 원문 칸 머리라 표마다 다름).
     # Neo4j 속성 이름(이론시수·실기시수·주핵심역량 등)은 고르기 스키마라 바꾸지 않는다 — 바꾸면 고르기 입력이 달라짐(따로 잴 일).
     a = n['attrs']
-    years = YEARS.get(a.get('year')) or []
-    terms = TERMS.get(a.get('term')) or EXTRA_TERMS.get(a.get('term')) or []
+    years = YEARS.get(a.get('year')) or a.get('years') or []
+    terms = TERMS.get(a.get('term')) or EXTRA_TERMS.get(a.get('term')) or a.get('terms') or []
     th, pr = _hours(kg.column_value(n['id'], 'THEORY_LOAD')), kg.column_value(n['id'], 'PRACTICAL_LOAD')
     ph = _hours(pr); weeks = pr['amount'] if isinstance(pr, dict) and pr.get('unit') == 'WEEK' else None
     marks = list(a.get('marks') or [])
@@ -188,7 +188,8 @@ def build(kg, driver):
             for e in es: rel.setdefault(ident(e['type']), []).append({'s': src, 'd': e['dst_node']})
         for name, rows in rel.items():
             s.run('UNWIND $rows AS r MATCH (x:항목 {id: r.s}), (y:항목 {id: r.d}) CREATE (x)-[:%s]->(y)' % name, rows=rows).consume()
-        cnt = s.run('MATCH (n:항목) WITH count(n) AS n MATCH ()-[r]->() RETURN n, count(r) AS r').single()
+        cnt = {'n': s.run('MATCH (n:항목) RETURN count(n) AS n').single()['n'],      # [확장 12-23 P298] 따로 센다(관계 0개인 그래프에서도 확인이 되게)
+               'r': s.run('MATCH ()-[r]->() RETURN count(r) AS r').single()['r']}
     assert cnt['n'] == len(kg.nodes) and cnt['r'] == sum(len(v) for v in kg.out.values()), 'NEO4J_LOAD_COUNT_MISMATCH'
     return relations(kg)
 
@@ -209,7 +210,7 @@ def schema_text(kg, rels):
     by = node_rows(kg)
     for kind, t in TABLE.items():
         rows = by.get(t, [])
-        cols = [c for c, _ in COMMON + PROPS.get(t, [])]
+        cols = [c for c, _ in COMMON + props_of(kg, t)]
         typed = ['%s:%s' % (c, col_type(rows, c)) if c not in ('id', '이름', '내용', '출처') and col_type(rows, c) else c for c in cols]
         vals = []
         for c in cols:
@@ -247,6 +248,11 @@ _STR = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
 _ID = r'[A-Za-z_가-힣][0-9A-Za-z_가-힣]*'
 _AGG = re.compile(r'\b(count|sum|avg|min|max|collect|stdev|stdevp|percentilecont|percentiledisc)\s*\(', re.I)
 _TAIL = re.compile(r'^(?P<head>.*)\bORDER\s+BY\s+(?P<key>[^,]+?)(?P<dir>\s+(?:ASC|DESC|ASCENDING|DESCENDING))?\s+LIMIT\s+(?P<n>\d+)(?P<rest>\s+RETURN\b.*)?$', re.I | re.S)
+# [12-25 F298] 정렬 식이 둘 이상인 'ORDER BY 과목 수 DESC, 학점 DESC, 이름 LIMIT 1' — '가장 많은 것'은 첫 식이 정하고, 뒤의 식은 모델이 하나만 남기려고 붙인 것이라 첫 값이 같은 행을 버린다
+_TAIL_MANY = re.compile(r'^(?P<head>.*\bORDER\s+BY\s+)(?P<key>[^,]+?)(?P<dir>\s+(?:ASC|DESC|ASCENDING|DESCENDING))?\s*,(?P<more>(?:(?!\b(?:ORDER|RETURN|WITH|MATCH|LIMIT|SKIP)\b).)*?)\s+LIMIT\s+1(?P<rest>\s+RETURN\b.*)?$', re.I | re.S)
+# [12-26 F525] 'WITH 능력, count(c) AS 수 ORDER BY 수 DESC, 능력 RETURN 능력, 수 LIMIT 1' — 정렬이 RETURN 앞에 적힌 같은 조회. 다시 고르거나 합치는 말(WHERE·DISTINCT·집계)이 끼면 뜻이 달라지므로 그대로
+_TAIL_EARLY = re.compile(r'\b(?P<sort>ORDER\s+BY\s(?:(?!\b(?:ORDER|RETURN|WITH|MATCH|WHERE|UNWIND|CALL|LIMIT|SKIP)\b).)+?)(?P<back>\bRETURN\b(?:(?!\b(?:ORDER|RETURN|WITH|MATCH|LIMIT|SKIP|UNION|DISTINCT)\b).)+?)(?P<cut>\sLIMIT\s+\d+)\s*$', re.I | re.S)
+MANY_TIES = 20   # 이보다 많이 같으면 가장 큰 것을 물은 조회가 아니라 차례를 세운 것으로 보고 모델이 쓴 그대로 둔다
 TIE_COL = '__정렬값'
 NODE_COL = '__노드'
 
@@ -256,16 +262,51 @@ def _mask(q):
     return _STR.sub(lambda m: m.group(0)[0] + ' ' * (len(m.group(0)) - 2) + m.group(0)[-1], q)
 
 
+def _when_pair(q, mq, many):
+    """[12-25 F316] 'ORDER BY c.편성학년, c.편성학기 LIMIT 1' — 학년과 학기는 둘을 합쳐야 한 때다. 둘을 묶은 값으로 같은 때를 견준다(학년만 견주면 3학년 1학기 과목을 물은 답에 2학기 과목이 섞인다)."""
+    first, second = q[many.start('key'):many.end('key')].strip(), re.split(r',', q[many.start('more'):many.end('more')])[0]
+    way2 = re.search(r'\s+(?:ASC|DESC|ASCENDING|DESCENDING)\s*$', second, re.I); key2 = (second[:way2.start()] if way2 else second).strip()
+    if not re.search(r'학년$', first) or not re.search(r'학기$', key2) or many.group('rest'): return None
+    head, mhead = q[:many.end('head')], mq[:many.end('head')]; at = re.search(r'\bORDER\s+BY\s+$', mhead, re.I); r = re.search(r'\bRETURN\b(?!.*\bRETURN\b)', mhead, re.I | re.S)
+    if not at or not r or re.search(r'\b(SKIP|UNION|DISTINCT)\b', mhead[r.end():], re.I) or _AGG.search(mhead[r.end():]): return None
+    cols = head[r.end():at.start()]
+    def source(k):   # 열 별칭이면 그 열의 식
+        m = re.search(r'([\w.가-힣]+)\s+AS\s+%s(?![\w가-힣])' % re.escape(k), cols, re.I)
+        return m[1] if m else k if '.' in k else None
+    a, z = source(first), source(key2)
+    if not a or not z: return None
+    return '%s, [%s, %s] AS %s ORDER BY %s%s, %s%s' % (head[:at.start()].rstrip(), a, z, TIE_COL, a, many.group('dir') or '', z, way2.group() if way2 else ''), 1, TIE_COL, MANY_TIES
+
+
+def _sort_last(q):
+    """[12-26 F525] '… ORDER BY 식 RETURN 열 LIMIT n'이면 정렬을 RETURN 뒤로 옮긴 같은 뜻의 조회. RETURN이 새로 붙인 이름이 정렬 식의 이름과 겹치면(다른 값으로 정렬됨) 받은 그대로."""
+    m = _TAIL_EARLY.search(_mask(q))
+    if not m or _AGG.search(m['back']): return q
+    named = {b for a, b in re.findall(r'([^\s,]+)\s+AS\s+(%s)' % _ID, m['back'], re.I) if a != b}
+    if named & set(re.findall(_ID, m['sort'])): return q
+    part = lambda k: q[m.start(k):m.end(k)].strip()
+    return '%s%s %s %s' % (q[:m.start('sort')], part('back'), part('sort'), part('cut'))
+
+
 def tie_query(q):
     """'… ORDER BY 식 [DESC] LIMIT n [RETURN …]'(정렬 식 하나)이면 (LIMIT을 뺀 쿼리, n, 정렬 값 열 이름)을 돌려준다. 아니면 None.
     정렬 값을 결과에서 읽을 수 있게 정렬 식을 한 열 더한다. 정렬 식이 RETURN의 별칭이거나 집계 뒤 정렬이면 그 열 값을 그대로 읽는다."""
-    mq = _mask(q); m = _TAIL.match(mq)
+    q = _sort_last(q); mq = _mask(q); m = _TAIL.match(mq); many = None if m else _TAIL_MANY.match(mq)
+    if (m or many) and re.search(r'\bRETURN\b', (m or many)['key'], re.I): return None   # 정렬을 옮기지 못한 꼴
+    if many and many.group('key').count('(') == many.group('key').count(')'):
+        pair = _when_pair(q, mq, many)
+        if pair: return pair
+        got = tie_query(q[:many.end('dir') if many.group('dir') else many.end('key')] + ' LIMIT 1' + (q[many.start('rest'):many.end('rest')] if many.group('rest') else ''))
+        return got[:3] + (MANY_TIES,) if got else None
     if not m or re.search(r'\b(SKIP|UNION)\b', mq, re.I): return None
     head, mhead = q[:m.end('head')], mq[:m.end('head')]
     key = q[m.start('key'):m.end('key')].strip(); direction = m.group('dir') or ''; n = int(m.group('n'))
     rest = q[m.start('rest'):m.end('rest')] if m.group('rest') else None
     if rest:   # WITH x ORDER BY key LIMIT n RETURN …  → WITH x, key AS 정렬값 ORDER BY 정렬값 RETURN …, 정렬값
         w = re.search(r'\bWITH\b(?!.*\bWITH\b)', mhead, re.I | re.S)
+        tail = m.group('rest')
+        if w and key in set(re.findall(r'\bAS\s+(%s)' % _ID, mhead[w.end():], re.I)) and not _AGG.search(tail) and not re.search(r'\bDISTINCT\b', tail, re.I):   # [12-25 F298] 'WITH 능력, sum(학점) AS 합 ORDER BY 합 DESC LIMIT 1 RETURN …' — 정렬 값이 이미 이름 붙은 열이면 집계를 바꾸지 않고 읽을 수 있다
+            return '%s ORDER BY %s%s%s, %s AS %s' % (head.rstrip(), key, direction, rest, key, TIE_COL), n, TIE_COL
         if not w or re.search(r'\bDISTINCT\b', mq[w.end():], re.I) or _AGG.search(mq[w.end():]): return None
         if key in set(re.findall(r'\bAS\s+(%s)' % _ID, mhead[w.end():], re.I)):
             return '%s ORDER BY %s%s%s, %s AS %s' % (head.rstrip(), key, direction, rest, key, TIE_COL), n, TIE_COL
@@ -347,10 +388,11 @@ def _run_one(driver, query, timeout=5.0):   # [cons_20261202h2] g22와 같은 �
             if tq:
                 kcol, n = tq[2], tq[1]
                 if kcol not in all_cols: raise KeyError(kcol)
-                rows = [r for r in rows if r[kcol] is not None]   # 정렬 값이 없는 행은 순위에 넣지 않는다(null이 내림차순 맨 앞에 오는 것을 '가장 큰 값'으로 읽지 않게)
+                rows = [r for r in rows if r[kcol] is not None and not (isinstance(r[kcol], list) and None in r[kcol])]   # 정렬 값이 없는 행은 순위에 넣지 않는다(null이 내림차순 맨 앞에 오는 것을 '가장 큰 값'으로 읽지 않게)
                 if len(rows) > n:
                     kth = rows[n - 1][kcol]; keep = n
                     while keep < len(rows) and rows[keep][kcol] == kth: keep += 1
+                    if len(tq) > 3 and keep > tq[3]: raise ValueError('첫 정렬 값이 같은 행이 많음')   # [12-25 F298]
                     tied = keep - n; rows = rows[:keep]
             executed = label
             break
@@ -389,9 +431,9 @@ SAME_SOURCE = {('과목', '실기시수'): '실습기간_주', ('과목', '실�
 _INT_DOMAIN = {}
 
 
-def _int_domain(driver):
+def _int_domain(driver, kg=None):
     def get(label, prop):
-        key = (id(driver), label, prop)
+        key = (id(driver), _graph_key(kg), label, prop)
         if key not in _INT_DOMAIN:
             try:
                 _c, rows, _s = _exec(driver, 'MATCH (n:`%s`) WHERE n.`%s` IS NOT NULL RETURN DISTINCT n.`%s` AS v LIMIT 5000' % (label, prop, prop), 5.0)
@@ -419,6 +461,26 @@ def whole_extreme(query):
     return _EXTREME.sub(f, str(query or '')), n[0]
 
 
+_HAS_LOAD = re.compile(r'(?:\b(\w+)\.실기시수\s+IS\s+NOT\s+NULL\s+AND\s+)?\b(\w+)\.실기시수\s*(?:>\s*0|<>\s*0|>=\s*1)(?![\d.])', re.I)
+
+
+_NO_LOAD = re.compile(r'\(\s*(?:(\w+)\.실기시수\s+IS\s+NULL\s+OR\s+(\w+)\.실기시수\s*=\s*0|(\w+)\.실기시수\s*=\s*0\s+OR\s+(\w+)\.실기시수\s+IS\s+NULL)\s*\)', re.I)
+
+
+_LONE_LOAD = re.compile(r'\b(\w+)\.실기시수\s+IS\s+(NOT\s+)?NULL', re.I)
+
+
+def with_weeks(query):
+    """[12-26 F393] '실습 있는 과목'(실기시수 > 0)에 실기 칸이 주 단위인 현장실습이 빠짐 — 실기 칸 하나를 단위로 나눈 두 칸 가운데 어느 쪽이든 있으면 있는 것. 반환 (조회, 바꿨는가)."""
+    q = str(query or ''); cut = re.search(r'\bRETURN\b', q, re.I); head, tail = (q[:cut.start()], q[cut.start():]) if cut else (q, '')
+    if '실습기간_주' in head: return q, False
+    new = _NO_LOAD.sub(lambda m: '(coalesce(%s.실기시수, 0) = 0 AND coalesce(%s.실습기간_주, 0) = 0)' % (m[1] or m[3], m[1] or m[3]), head)   # 둘 다 없어야 실습이 없는 것
+    if len(re.findall('실기시수', q)) == 1: new = _LONE_LOAD.sub(lambda m: '%s.실기시수 %s' % (m[1], '= 0' if not m[2] else '> 0'), new)   # [12-26 F413] 실기 칸이 0인 과목도 값은 있음 — '실습시간 있는 전공'에 0인 과목까지 셈
+    if new != head and re.search(r'실기시수\s*=\s*0', new) and '실습기간_주' not in new: new = re.sub(r'(\w+)\.실기시수\s*=\s*0(?![\d.])', lambda m: '(coalesce(%s.실기시수, 0) = 0 AND coalesce(%s.실습기간_주, 0) = 0)' % (m[1], m[1]), new)
+    new = _HAS_LOAD.sub(lambda m: '(coalesce(%s.실기시수, 0) > 0 OR coalesce(%s.실습기간_주, 0) > 0)' % (m[2], m[2]), new)   # NOT 안에서도 참·거짓이 정해지게
+    return (new + tail, True) if new != head else (q, False)
+
+
 def same_source(query, int_domain):
     """[cons_20261203h7 P201] 'x.p = N'(정수)의 N이 p 칸 값에 없고 같은 원문 칸에서 나온 다른 칸(SAME_SOURCE) 값에만 있으면 그 칸으로. 반환 (조회, [바꾼 것])."""
     q = str(query or '')
@@ -437,9 +499,9 @@ def same_source(query, int_domain):
     return out, changes
 
 
-def _domain(driver):
+def _domain(driver, kg=None):
     def get(label, prop):
-        key = (id(driver), label, prop)
+        key = (id(driver), _graph_key(kg), label, prop)
         if key not in _DOMAIN:
             vals = None
             try:
@@ -472,13 +534,13 @@ def _name_to_course(kg):
 _COLUMNS = {}
 
 
-def _columns(driver):
+def _columns(driver, kg=None):
     """[cons_20261202h3 P183] 레이블 → {칸: ('one'|'list', 글자 값 집합)} — 그 레이블 스키마 칸(COMMON + PROPS) 가운데 값이 글자이거나 글자 목록인 칸."""
     def get(label):
-        key = (id(driver), label)
+        key = (id(driver), _graph_key(kg), label)
         if key not in _COLUMNS:
             out = {}
-            for prop, _t in COMMON + PROPS.get(label, []):
+            for prop, _t in COMMON + props_of(kg, label):
                 try:
                     q = 'MATCH (n:`%s`) WHERE n.`%s` IS NOT NULL RETURN DISTINCT n.`%s` AS v LIMIT 5000' % (label, prop, prop)
                     _cols, rows, _s = _exec(driver, q, 5.0)
@@ -500,18 +562,60 @@ def column_kind(prop, vals):
 def run(driver, query, timeout=5.0, kg=None, scope=None):
     """[cons_20261203h7] 조회 고치기 뒤 실행(_run_fixed) + [P208] 학년·학기 칸에 그 값 하나만 인쇄된 행으로 본 결과(다를 때만 '한 값만 인쇄된 행').
     [cons_20261203h11] scope = 고르기가 고른 항목 id 목록 — 그 가운데 과목을 행으로 가진 표가 있으면 그 표의 과목만으로 본 결과(다를 때만 '고른 표의 과목만')."""
+    from .query_members import sized
+    query = sized(query)   # [12-25 F247]
     res = _run_fixed(driver, query, timeout, kg)
+    from . import query_members as qm   # [12-25 P225] 센 값만 돌려준 조회면 그 값에 든 과목
+    mem = qm.find(driver, res, timeout, kg); before = res
+    query, res = _retry(driver, query, res, timeout, kg, empty=mem == [])   # [12-24 일반질문-2, P314] 0행·오류·경고이거나, 센 과목이 하나도 없을 때만
+    if res is not before: mem = qm.find(driver, res, timeout, kg)
+    if mem == [] and kg is not None and '오류' not in res:   # [12-25] 센 과목이 0인데 조건에 쓴 값이 그 칸 어디에도 없으면(c.내용 CONTAINS '수강제한') 그 0은 자료의 사실이 아니다
+        lost = _absent_value(query, _columns(driver, kg))
+        if lost: return {'쿼리': query, '오류': '조건에 쓴 값이 그 칸에 없음 — ' + lost}
+    if mem is not None: res = dict(res, **{qm.KEY: mem})
     if res and '오류' not in res and scope and kg is not None: res = _table_scope(driver, res, query, timeout, kg, scope)
     if not H7_A or not res or '오류' in res: return res
     # 학년 칸만·학기 칸만·둘 다 좁힌 조회를 따로(HOLDOUT10:L265 '학년이 딱 2'에 학기까지 좁힌 결과를 써서 학기 '1,2' 과목을 뺌) — 앞 결과와 같은 것은 뺀다
-    seen, extra = [(res.get('결과'), res.get('노드'))], []
+    seen, extra, same = [(res.get('결과'), res.get('노드'))], [], []
     for axes in (('y',), ('t',), ('y', 't')):
         got = single_printed(query, axes)
         if not got: continue
         one = _run_fixed(driver, got[0], timeout, kg)
-        if not one or '오류' in one or (one.get('결과'), one.get('노드')) in seen: continue
-        seen.append((one.get('결과'), one.get('노드'))); extra.append(dict(one, 조건=got[1]))
+        if not one or '오류' in one: continue
+        key = (one.get('결과'), one.get('노드')); axis = {'축': ''.join(axes), '조건': got[1]}   # [12-25 P208] 어느 칸을 좁힌 결과인지(앞 결과와 같아도 이름을 남김)
+        if key in seen:
+            if seen.index(key): extra[seen.index(key) - 1]['좁힌 칸'].append(axis)
+            elif mem and (m0 := qm.find(driver, one, timeout, kg)) is not None and set(m0) != set(mem):   # 합은 같아도(0학점 과목) 센 과목이 다르면 따로 남긴다
+                same.append(dict(one, 조건=got[1], **{'좁힌 칸': [axis], qm.KEY: m0}))
+            continue
+        seen.append(key); extra.append(dict(one, 조건=got[1], **{'좁힌 칸': [axis]}, **({qm.KEY: m1} if (m1 := qm.find(driver, one, timeout, kg)) is not None else {})))
+    if same: res = dict(res, **{'값이 같은 좁힌 결과': same})
     return dict(res, **{'한 값만 인쇄된 행': extra}) if extra else res
+
+
+def _absent_value(query, columns):
+    """x.칸 CONTAINS '값' · x.칸 = '값' · '값' IN x.칸 가운데 그 칸의 어느 값에도 없는 것 하나(없으면 None)."""
+    lab = dict(re.findall(r'\((\w+)\s*:\s*`?(\w+)`?', query))
+    found = [(v, p, x, True) for v, p, x in re.findall(r"\b(\w+)\.`?(\w+)`?\s+(?i:CONTAINS)\s+'([^']+)'", query)]
+    found += [(v, p, x, False) for v, p, x in re.findall(r"\b(\w+)\.`?(\w+)`?\s*=\s*'([^']+)'", query)] + [(v, p, x, False) for x, v, p in re.findall(r"'([^']+)'\s+(?i:IN)\s+(\w+)\.`?(\w+)`?", query)]
+    for v, p, x, part in found:
+        C = (columns(lab[v]) or {}) if v in lab else {}
+        if p in C and not (any(x in d for d in C[p][1]) if part else x in C[p][1]): return "%s '%s'" % (p, x)
+    return None
+
+
+def _retry(driver, query, res, timeout, kg, empty=False):
+    """[12-24 P314] 0행·오류·경고로 끝난 조회를 query_retry로 고쳐 한 번 더 실행 — 행이 나오고 오류·경고가 없을 때만 그 결과를 쓴다. 반환 (조회문, 결과)."""
+    from . import query_retry as rt
+    if kg is None or not (rt.needed(res) or empty): return query, res
+    q2, notes = rt.fix(query, kg, lambda t: dict(COMMON + props_of(kg, t)) if t in PROPS else None, _columns(driver, kg))
+    if not notes: return query, res
+    again = _run_fixed(driver, q2, timeout, kg)
+    if rt.needed(again): return query, res
+    if empty:   # 고친 조회도 센 과목이 없으면 그대로
+        from . import query_members as qm
+        if not qm.find(driver, again, timeout, kg): return query, res
+    return q2, dict(again, 쿼리=query, **{'고친 조회': dict(again.get('고친 조회') or {}, 다시_조회=notes, 실행한_조회=(again.get('고친 조회') or {}).get('실행한_조회') or q2)})
 
 
 H7_A = True
@@ -585,15 +689,24 @@ def table_props(kg):
             for cid, rs in rows.items():
                 vs = [r[lab] for r in rs if lab in r]
                 if vs: values.setdefault(cid, {})[pr] = vs; types.setdefault(pr, set()).update(type(v) for v in vs)
+    props = []   # [확장 12-22 P258] 이 그래프의 표 칸 — 전역 PROPS에 더하지 않는다
     for pr in cols:
         t = types.get(pr, {str})
-        if pr not in {c for c, _t in PROPS['과목']}:
-            PROPS['과목'].append((pr, 'INT64[]' if t == {int} else 'DOUBLE[]' if t <= {int, float} else 'STRING[]'))
+        props.append((pr, 'INT64[]' if t == {int} else 'DOUBLE[]' if t <= {int, float} else 'STRING[]'))
         if t not in ({int}, {float}, {int, float}):   # 섞인 칸은 글자로
             for cid in values:
                 if pr in values[cid]: values[cid][pr] = [str(v) for v in values[cid][pr]]
-    kg._h15p_table_props = {'cols': cols, 'values': values}
+    kg._h15p_table_props = {'cols': cols, 'values': values, 'props': props}
     return kg._h15p_table_props
+
+
+def props_of(kg, label):
+    """[확장 12-22 P258] 그 그래프의 레이블 칸 목록 = 정해 둔 칸 + (과목이면) 그 그래프의 표 칸."""
+    return PROPS.get(label, []) + (table_props(kg)['props'] if label == '과목' and kg is not None else [])
+
+
+def _graph_key(kg):
+    return kg.sha256 if kg is not None else None
 
 
 def _table_scope(driver, res, query, timeout, kg, scope):
@@ -657,13 +770,15 @@ def _run_fixed(driver, query, timeout=5.0, kg=None):
     """[g4] 조회 고치기 뒤 실행. 나눈 문장은 각각 실행해 결과를 합친다(열은 차례대로 합집합, 행은 이어 붙임). 고친 내용은 '고친 조회'."""
     from . import query_repair as qr
     if not (query or '').strip(): return None
-    q0, moved = same_source(query, _int_domain(driver)) if H7_P else (query, [])   # [cons_20261203h7 P201]
-    stmts, notes = qr.repair(q0, _domain(driver), _name_to_course(kg), _columns(driver))   # [cons_20261202h3 P183] 칸 값 대조
+    q0, moved = same_source(query, _int_domain(driver, kg)) if H7_P else (query, [])   # [cons_20261203h7 P201]
+    q0, weeks = with_weeks(q0)   # [12-26 F393]
+    stmts, notes = qr.repair(q0, _domain(driver, kg), _name_to_course(kg), _columns(driver, kg))   # [cons_20261202h3 P183] 칸 값 대조
     _q, grouped = whole_extreme(q0) if H7_G else (q0, 0)   # [cons_20261203h7 G]
     if grouped:
         stmts = [whole_extreme(s)[0] for s in stmts]
         notes = dict(notes, **{'최댓값·최솟값': '과목마다 묶던 것을 전체에서 구함(%d곳)' % grouped})
     if moved: notes = dict(notes, **{'값 표기 맞춤': list(notes.get('값 표기 맞춤') or []) + moved})
+    if weeks: notes = dict(notes, **{'실기 칸': '시간 단위와 주 단위(현장실습)를 모두 셈'})
     if not notes: return _run_one(driver, query, timeout)
     if len(stmts) == 1:
         res = _run_one(driver, stmts[0], timeout)

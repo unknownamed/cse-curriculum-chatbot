@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from common import SETTINGS, digest, read_json, write_json, inventory  # noqa: E402
+from common import setting_path, SETTINGS, digest, read_json, write_json, inventory  # noqa: E402
 import delivery_recovery  # noqa: E402
 from public_display import public_display  # noqa: E402
 
@@ -43,6 +43,7 @@ MODEL = SETTINGS['model']
 ENDPOINT = info['endpoint']
 # 점검용(로컬 포트에 붙을 때만): 시간 상한을 짧게 해 시간 초과 경로를 실제로 확인한다. 운영(ssh)에서는 settings 값 그대로
 TURN_SECONDS = ENDPOINT.get('test_turn_seconds') or SERVICE['turn_seconds'] if ENDPOINT['kind'] == 'local' else SERVICE['turn_seconds']
+GRACE_SECONDS = float(SERVICE.get('writing_grace_seconds', 10))   # [12-25] 상한이 됐을 때 이미 답을 쓰고 있으면 더 기다리는 초
 state_lock = threading.RLock()
 if SERVICE['records']:
     from operating_records import Records  # noqa: E402
@@ -77,6 +78,9 @@ from curriculum_assistant.chat_store import ChatStore, RevisionConflict  # noqa:
 from curriculum_assistant.request_runtime import Runtime, CURRENT, RequestStopped, checkpoint  # noqa: E402
 from curriculum_assistant.source_graph import digest as text_digest  # noqa: E402
 from curriculum_assistant.pv2 import service as package_service, cypher_graph  # noqa: E402
+from curriculum_assistant.pv2 import grad_judge  # noqa: E402   [12-16 졸업 판정]
+if SETTINGS['local_tools'].get('pylib'):
+    sys.path.append(str(setting_path(SETTINGS['local_tools']['pylib'])))   # PDF 읽기(pymupdf) — pip로 깔았으면 비워 둔다
 import llama_client as lc  # noqa: E402
 
 cypher_graph.URI = info['neo4j']['uri']
@@ -91,7 +95,7 @@ assert OPTIONS['num_ctx'] == MODEL['context_tokens']
 WRITER_CONFIG = profile['answer_writer']
 assert WRITER_CONFIG == {'model': lc.WRITER_LABEL, 'num_ctx': lc.WRITER_CONTEXT}
 TIMEOUT_TEXT = ('이 질문은 정해진 시간({:g}초) 안에 답을 만들지 못해 답하지 못했습니다. '
-                '질문을 짧게 나누거나 바꿔서 다시 물어봐 주세요.').format(TURN_SECONDS)
+                '질문을 짧게 나누거나 바꿔서 다시 물어봐 주세요.')
 TOO_LONG_TEXT = ('질문이 너무 깁니다({:,}자 이하). 질문을 나누어 다시 입력해 주세요.').format(SERVICE['max_question_chars'])
 
 
@@ -235,20 +239,93 @@ class OperatingService(package_service.Service):
 service = OperatingService(profile['model'], profile=SimpleNamespace(options=OPTIONS), transport=live,
                            graph_path=Path(info['graph_path']), answer_writer=WRITER_CONFIG)
 assert service.graph_sha == info['graph_sha256']
+
+# ── [확장 12-16] 관리자 PDF 확장(시험판). 켜진 확장이 없으면 위 service 하나만 쓰므로 답은 그대로 ─────────────────────
+ADMIN_SET = SETTINGS['admin']
+sys.path.insert(0, str(setting_path(ADMIN_SET['code_root']).resolve()))
+if ADMIN_SET.get('pylib'):
+    sys.path.append(str(setting_path(ADMIN_SET['pylib'])))      # PyMuPDF(관리자 추출·쪽 그림만, 맨 뒤에 붙여 다른 모듈을 가리지 않음)
+from extlayer.store import Store as ExtStore  # noqa: E402
+from extlayer.auth import Auth as AdminAuth  # noqa: E402
+from extlayer.serving import Extensions  # noqa: E402
+from extlayer.admin_web import Admin  # noqa: E402
+from extlayer.yielding import YieldingLLM, SshLine, SocketLine  # noqa: E402
+from extlayer.bindings import Bindings, CHANGED_TEXT  # noqa: E402
+EXT_STORE = ExtStore(setting_path(ADMIN_SET['store_root']).resolve(), info['graph_path'])
+grad_judge.BASE_KG = service.kg      # [12-23 합친 판] 졸업 판정 기준은 늘 기본 그래프
+
+
+def make_ext_service(path):
+    svc = OperatingService(profile['model'], profile=SimpleNamespace(options=OPTIONS), transport=live, graph_path=Path(path), answer_writer=WRITER_CONFIG)
+    svc.cypher_driver = service.cypher_driver
+    return svc
+
+
+def warm_ext_service(svc, cid):
+    """바뀐 그래프의 고르기 지시문 앞부분 상태를 채점하지 않는 질문 하나로 미리 만든다(방문자가 떠안지 않게)."""
+    question = '알고리즘은 몇 학점인가요?'
+    started = time.perf_counter()
+    budget = WARMUP_RUNTIME.start(str(uuid.uuid4()), lambda: svc.query(question, None, conversation=[], conversation_id='UNSCORED_EXTENSION_PREPARATION'))
+    value = WARMUP_RUNTIME.wait(budget) if budget is not None else None
+    assert isinstance(value, dict) and value.get('answer_text'), 'EXTENSION_PREPARATION_FAILED'
+    event('EXTENSION_WARMED', curriculum=cid, seconds=round(time.perf_counter() - started, 1))
+
+
+def clean_prefix_states(services):
+    """[P248] 바꿔 끼운 뒤, 지금 쓰는 그래프들의 것이 아닌 고르기 앞부분 상태 파일을 우리 운영 폴더에서만 지운다.
+    menu_<16자리>.bin 꼴의 보통 파일이고 우리 계정 것일 때만. 옛 그래프로 답하던 질문이 끝난 뒤(EXT.lock)에 목록에서 먼저 뺀다."""
+    keep = {hashlib.sha256(json.dumps([{'role': 'system', 'content': s.system}, {'enable_thinking': False}], ensure_ascii=False).encode('utf-8')).hexdigest()[:16] for s in services}
+    with EXT.lock, selector.lock:
+        for old in [k for k in selector.states if k not in keep]:
+            del selector.states[old]
+    if remote is None:
+        return
+    done = remote.command('import os,pathlib,json,re,stat\n' + remote.check + '''d=root/'llama_slots';n=b=0
+if d.is_dir() and not d.is_symlink():
+ for f in d.iterdir():
+  m=re.fullmatch(r'menu_([0-9a-f]{16})[.]bin',f.name)
+  if not m or m[1] in KEEP:continue
+  s=f.lstat()
+  if stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid():
+   f.unlink();n+=1;b+=s.st_size
+print(json.dumps({'removed':n,'bytes':b}))
+'''.replace('KEEP', repr(sorted(keep))))
+    if done['removed']:
+        event('EXTENSION_PREFIX_STATES_REMOVED', **done)
+
+
+def student_busy():
+    """[P243] 학생 질문이 처리 중이거나 기다리는가(준비 질문 포함). 추출이 자리를 비킬지 보는 데만 쓴다."""
+    q = http.query_runtime.capacity()
+    return q['running'] + q['waiting'] > 0 or WARMUP_RUNTIME.capacity()['running'] > 0
+
+
+def extraction_line():
+    return SocketLine(ENDPOINT['port']) if remote is None else SshLine(remote.transport, info['llama']['port'])
+
+
+EXT = Extensions(EXT_STORE, make_ext_service, service, warm=warm_ext_service, on_event=event, after_swap=clean_prefix_states)
+BINDINGS = Bindings(STATE / 'conversation_curricula.sqlite', EXT.base_id, service.graph_sha)
+ADMIN = Admin(EXT_STORE, AdminAuth(setting_path(ADMIN_SET['users_file']).resolve()), EXT,
+              lambda: YieldingLLM(extraction_line, busy=student_busy, lock=selector.lock, ready=ready.is_set))
 ready = threading.Event()
 visitors, visitor_lock = {}, threading.Lock()
 
 
 def ensure_neo4j():
-    """운영 전용 Neo4j에 c4 그래프(이 패키지의 투영)가 올라 있게 한다(서비스가 조회 때 하는 확인을 미리, 같은 표시값)."""
-    if service.cypher_driver is None:
-        service.cypher_driver = cypher_graph.connect()
-    else:
-        service.cypher_driver.verify_connectivity()
-    marker = cypher_graph.graph_hash(service.graph_path_used) + ':' + service.kg.curriculum['id']
-    loaded = cypher_graph.ensure_loaded(service.kg, service.cypher_driver, marker)
-    with service.cypher_driver.session() as s:
-        return {'nodes': s.run('MATCH (n) RETURN count(n) AS n').single()['n'], 'loaded_now': loaded, 'uri': cypher_graph.URI, 'marker': marker}
+    """운영 전용 Neo4j에 지금 기본 교육과정 그래프(확장이 없으면 c4 그대로)가 올라 있게 한다. [확장 12-16] 학생 질문과 같은 잠금 안에서."""
+    with EXT.lock:
+        svc = EXT.pick()
+        if svc.cypher_driver is None:
+            svc.cypher_driver = cypher_graph.connect()
+        else:
+            svc.cypher_driver.verify_connectivity()
+        if service.cypher_driver is None:
+            service.cypher_driver = svc.cypher_driver
+        marker = cypher_graph.graph_hash(svc.graph_path_used) + ':' + svc.kg.curriculum['id']
+        loaded = cypher_graph.ensure_loaded(svc.kg, svc.cypher_driver, marker)
+        with svc.cypher_driver.session() as s:
+            return {'nodes': s.run('MATCH (n) RETURN count(n) AS n').single()['n'], 'loaded_now': loaded, 'uri': cypher_graph.URI, 'marker': marker}
 
 
 def ensure_model():
@@ -303,6 +380,11 @@ def model_loop():
             ready.set()
             save(status='READY', model_ready=True, last_model_error=None, last_model_error_code=None, model_residency=model,
                  neo4j=dict(info['neo4j'], state=neo), remote_owner=owner, selector_proof=selector.proof)
+            try:
+                EXT.refresh()          # [확장 12-16] 다시 띄웠을 때 켜진 확장을 싣고, 반영 중 실패했으면 다시 시도
+            except Exception as error:
+                event('EXTENSIONS_REFRESH_FAILED', error=type(error).__name__)
+            save(extensions=EXT.state)
         except Exception as error:
             code = str(error) if re.fullmatch(r'[A-Z0-9_: -]{1,80}', str(error)) else None
             if ready.is_set() or info.get('last_model_error_code') != code or info.get('last_model_error') != type(error).__name__:
@@ -399,15 +481,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, status, data):
         if isinstance(data, dict) and data.get('error') == 'REQUEST_BUDGET_EXCEEDED' and (data.get('request_metrics') or {}).get('status') == 'TIME_BUDGET':
-            data = dict(data, answer_text=TIMEOUT_TEXT, answer_status='TIME_LIMIT')     # 시간 예산(질문 하나 처리 상한)이 다 된 턴
-            event('TIME_LIMIT', seconds=TURN_SECONDS, stage=(data.get('request_metrics') or {}).get('stage'))
+            spent = (data.get('request_metrics') or {}).get('budget_seconds') or TURN_SECONDS
+            data = dict(data, answer_text=TIMEOUT_TEXT.format(spent), answer_status='TIME_LIMIT')     # 시간 예산(질문 하나 처리 상한)이 다 된 턴
+            event('TIME_LIMIT', seconds=spent, stage=(data.get('request_metrics') or {}).get('stage'))
         if status >= 400 and isinstance(data, dict):
             data = {k: v for k, v in data.items() if k not in ('detail', 'traceback', 'exception', 'path')}
         self._send(status, json.dumps(data, ensure_ascii=False).encode('utf-8'), 'application/json; charset=utf-8')
 
+    def _admin_here(self):
+        """관리자 화면은 기본으로 이 PC에서만 연다. 공개 터널을 지난 요청(Cf-Connecting-Ip가 붙거나 Host가 이 PC가 아님)에는 없는 주소로 보인다."""
+        host = (self.headers.get('Host') or '').rsplit(':', 1)[0].strip('[]').lower()
+        return bool(ADMIN_SET.get('public')) or (host in ('127.0.0.1', 'localhost') and not self.headers.get('Cf-Connecting-Ip'))
+
     # ── 읽기 ──
     def do_GET(self):
+        if self._admin_here() and ADMIN.handle(self, 'GET'):                 # [확장 12-16] /admin… (로그인 필요)
+            return
         path = urlsplit(self.path).path
+        if path == '/api/curricula':
+            chat = (parse_qs(urlsplit(self.path).query).get('chat') or [None])[0]      # [P254] 이 대화가 어느 교육과정으로 답하는지(이 방문자의 대화만)
+            bound = BINDINGS.get(self._visitor_id(), chat) if chat and len(chat) <= 64 else None
+            return self._json(200, {'curricula': EXT.curricula(), 'state': {k: EXT.state.get(k) for k in ('status', 'generation')},
+                                    'bound': bound and {'curriculum_id': bound['curriculum_id']}})
         if self.path == '/api/chats' or self.path.startswith('/api/chats/'):
             try:
                 store = self._chats()
@@ -421,9 +516,8 @@ class Handler(BaseHTTPRequestHandler):
             if not budget:
                 return self._json(404, {'error': 'NOT_FOUND'})
             snap = budget.snapshot()
-            partial = getattr(budget, 'partial_text', '')   # 작성 중 검사를 통과한 답의 앞부분 — 질문한 방문자에게만
-            if partial and getattr(budget, 'visitor', None) is not None and budget.visitor == self._visitor_id():
-                snap['partial_text'] = partial
+            if budget.partial_text and budget.visitor is not None and budget.visitor == self._visitor_id():   # [12-15 흘려 보내기] 같은 방문자에게만
+                snap['partial_text'] = budget.partial_text
             return self._json(200, snap)
         if path == '/api/recovered-answer':
             if len(self.path) > 4096:
@@ -435,7 +529,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/api/health':
             runtime = self.server.query_runtime
             return self._json(200, {'status': 'ok', 'snapshot_id': SNAPSHOT_ID, 'course_count': profile['course_count'],
-                                    'runtime_identity': self.server.runtime_identity, 'query_ready': runtime.ready(), 'query_queue': runtime.capacity()})
+                                    'runtime_identity': self.server.runtime_identity, 'query_ready': runtime.ready(), 'query_queue': runtime.capacity(),
+                                    'grad_records': bool(SERVICE.get('grad_records'))})   # [12-25] 성적표 창의 안내 문구가 실제 설정을 따르게
         if self.path == '/api/service-readiness':
             return self._json(200, {'model_ready': ready.is_set(), 'model': MODEL['name'], 'graph_snapshot_id': SNAPSHOT_ID, 'persistent': True,
                                     'deployment_id': info['deployment_id'], 'version': info['version']})
@@ -462,12 +557,19 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {'error': 'NOT_FOUND'})
         try:
             deleted = self._chats().delete(self.path.removeprefix('/api/chats/'))
+            if deleted:
+                BINDINGS.forget(self._visitor_id(), self.path.removeprefix('/api/chats/'))
+                delivery_recovery.forget(str(STATE), self._visitor_id(), self.path.removeprefix('/api/chats/'))   # [12-24 새판코드-5] 답 다시 주기용 사본도 함께
             return self._json(200 if deleted else 404, {'deleted': deleted})
         except ValueError as error:
             return self._json(400, {'error': 'INVALID_INPUT', 'detail': str(error)})
 
     # ── 쓰기: 대화 저장, 질문, 취소 ──
     def do_POST(self):
+        if self._admin_here() and ADMIN.handle(self, 'POST'):                # [확장 12-16]
+            return
+        if self.path in ('/api/grad/parse', '/api/grad/judge'):   # [12-16 졸업 판정] 모델 없음 — 질문 줄에 세우지 않음
+            return self._grad(self.path.rsplit('/', 1)[1])
         is_chat = self.path == '/api/chats' or self.path.startswith('/api/chats/')
         if not is_chat and self.path not in {'/api/query', '/api/cancel'}:
             return self._json(404, {'error': 'NOT_FOUND'})
@@ -508,6 +610,58 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
             return self._json(400, {'error': 'INVALID_INPUT', 'detail': str(error)})
 
+    # ── [12-16 졸업 판정] 이수 내역 읽기·판정(프로그램, 모델 없음) ──
+    def _grad(self, kind):
+        if 'application/json' not in self.headers.get('Content-Type', ''):
+            return self._json(415, {'error': 'JSON_REQUIRED'})
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if not 0 < size <= 15_000_000:
+                return self._json(413, {'error': 'INPUT_SIZE_LIMIT', 'message': '입력이 너무 큽니다(PDF는 10MB 이하).'})
+            request = json.loads(self.rfile.read(size).decode('utf-8'))
+            if not isinstance(request, dict):
+                raise ValueError('JSON request must be an object')
+            kg = service.kg
+            if kind == 'parse':
+                import base64
+                if request.get('pdf_base64'):
+                    data = base64.b64decode(request['pdf_base64'], validate=True)
+                    if not data.startswith(b'%PDF'):
+                        return self._json(400, {'error': 'NOT_PDF', 'message': 'PDF 파일이 아닙니다.'})
+                    transcript = grad_judge.parse_pdf(data)
+                else:
+                    transcript = grad_judge.parse_transcript(str(request.get('text') or '')[:400_000])
+                jolup = grad_judge.parse_jolup(request['jolup_text']) if request.get('jolup_text') else None
+                checked = grad_judge.judge(kg, transcript, jolup)
+                self._grad_record('parse', transcript, None, checked)
+                return self._json(200, {'transcript': transcript, 'jolup': jolup, 'check': checked.get('읽기 확인'), 'notices': grad_judge.notices(transcript, checked),
+                                        'problem_text': grad_judge.problem_text(transcript)})   # [12-22 P271]
+            t = request.get('transcript') if isinstance(request.get('transcript'), dict) else {}
+            shown = grad_judge.view(dict(t, courses=(t.get('courses') or [])[:400]))   # [12-24 재검토] 화면이 준 그대로(알림용)
+            shown.update({k: t[k] for k in ('missed_lines', 'missed_text') if t.get(k)})
+            transcript = grad_judge.grad_clean.transcript(kg, shown)                   # 계산은 다듬은 과목으로(대화의 값표와 같은 목록)
+            jolup = request.get('jolup') if isinstance(request.get('jolup'), dict) else None
+            result = grad_judge.judge(kg, transcript, jolup)
+            self._grad_record('judge', transcript, jolup, result)
+            return self._json(200, {'judgment': result, 'notices': grad_judge.notices(shown, result)})
+        except Exception as error:   # [12-24 성적표입력-11] 영어 오류 글·연결 끊김 대신 정한 안내. 까닭은 서비스 기록에(이수 내역은 적지 않음)
+            print('GRAD_INPUT_ERROR', kind, type(error).__name__, file=sys.stderr, flush=True)
+            return self._json(400, {'error': 'INVALID_INPUT', 'message': '넣은 내용을 읽는 중 문제가 생겼습니다. 과목 표의 빈칸을 확인하거나 이수 내역을 다시 넣어 주세요.'})
+
+    def _grad_record(self, kind, transcript, jolup, result):
+        """시험판만(settings.service.grad_records): 이름·학번 없이 입학연도·학과·과목·성적·판정. 사용자 결정 2026-12-16(테스터 동의, 운영본은 남기지 않음)."""
+        if not SERVICE.get('grad_records'):
+            return
+        row = {'at': time.strftime('%Y-%m-%dT%H:%M:%S'), 'kind': kind, 'visitor': hashlib.sha256(self._visitor_id().encode()).hexdigest()[:12],
+               'read_as': transcript.get('read_as'), 'pdf_problem': transcript.get('pdf_problem'), 'department': transcript.get('department'),
+               'admission_year': transcript.get('admission_year'), 'course_count': len(transcript.get('courses') or []),
+               'courses': transcript.get('courses') if kind == 'judge' else None, 'jolup': jolup,
+               'missed_lines': int(transcript.get('missed_lines') or 0),   # [12-22 P276] 줄 수
+               'read_check': result.get('읽기 확인'),
+               'conclusion': result.get('결론'), 'rows': [{k: r.get(k) for k in ('요건', '결과', '부족')} for r in result.get('요건별') or []]}
+        with open(STATE / 'grad_records.private.jsonl', 'a', encoding='utf-8') as f:
+            f.write(json.dumps(row, ensure_ascii=False) + '\n')
+
     def _chat_write(self, request):
         store = self._chats()
         try:
@@ -536,7 +690,7 @@ class Handler(BaseHTTPRequestHandler):
     # ── 질문 하나(줄 선 차례가 온 뒤 이 함수가 돈다) ──
     def _query(self, request):
         key = self._visitor_id()
-        if CURRENT.get() is not None:   # 답의 앞부분을 볼 수 있는 방문자
+        if CURRENT.get() is not None:
             CURRENT.get().visitor = key
         received = time.time()
         mids = request.get('message_ids') or {}
@@ -558,7 +712,7 @@ class Handler(BaseHTTPRequestHandler):
             records.audit(key, request, received, status, payload, SERVICE['queue'], budget.queued_seconds if budget is not None else None)
         displayed = public_display(payload)
         if status == 200 and not displayed.get('error'):
-            delivery_recovery.save_reply(str(STATE), key, request, displayed)
+            delivery_recovery.save_reply(str(STATE), key, request, displayed, store=self._chats())
         return status, displayed
 
     def _answer(self, request):
@@ -594,8 +748,22 @@ class Handler(BaseHTTPRequestHandler):
                 if state is None and saved['snapshot']['student_state'] is not None:
                     state, state_graph = saved['snapshot']['student_state'], saved['graph_snapshot_id']
             try:
-                return 200, service.query(request['utterance'], None, student_state=state, conversation_id=conversation_id,
-                                          student_graph_snapshot_id=state_graph, **history)
+                with EXT.lock:                         # [확장 12-16·12-22] 기본 + 켜진 확장 그래프(없으면 기본 service 그대로)
+                    before = history.get('conversation') or []
+                    view, changed = BINDINGS.choose(self._visitor_id(), conversation_id, before, request.get('curriculum_id'), EXT.view)
+                    if changed:                        # [P247] 대화를 시작한 뒤 자료가 바뀜: 모델을 부르지 않고 새 대화 안내(30턴 안내와 같은 꼴)
+                        reply = view['service'].limit_reply(conversation_id, before, sum(m['role'] == 'user' for m in before), time.perf_counter())
+                        reply.update(answer_text=CHANGED_TEXT, failure_code='EXTENSION_VERSION_CHANGED', context_limit=dict(reply['context_limit'], unit='EXTENSION_VERSION'))
+                    else:
+                        other = state is not None and view['curriculum_id'] != EXT.base_id      # [12-23 합친 판] 다른 교육과정 대화에서는 이수 내역을 쓰지 않음
+                        if other:
+                            state = state_graph = None
+                        reply = view['service'].query(request['utterance'], None, student_state=state, conversation_id=conversation_id,
+                                                      student_graph_snapshot_id=state_graph, **history)
+                reply['extension_generation'] = view['generation']      # [P253] 실제로 답한 판
+                if not changed and other:
+                    reply['grad_ignored'] = True
+                return 200, reply
             except (ValueError, TypeError, KeyError, OSError, TimeoutError) as error:
                 if isinstance(error, RequestStopped):
                     raise
@@ -619,7 +787,7 @@ ThreadingHTTPServer.request_queue_size = 128           # 동시에 들어오는 
 http = ThreadingHTTPServer(('127.0.0.1', info['local_port']), Handler)
 http.timeout, http.daemon_threads = 1, True
 WARMUP_RUNTIME = Runtime(seconds=180, max_calls=SERVICE['max_model_calls'], lanes=1, queue_limit=0, queue_seconds=1)
-http.query_runtime = Runtime(seconds=TURN_SECONDS, max_calls=SERVICE['max_model_calls'], lanes=Q['lanes'], queue_limit=Q['limit'], queue_seconds=Q['seconds'])
+http.query_runtime = Runtime(seconds=TURN_SECONDS, grace=GRACE_SECONDS, max_calls=SERVICE['max_model_calls'], lanes=Q['lanes'], queue_limit=Q['limit'], queue_seconds=Q['seconds'])
 http.runtime_identity = {'service_mode': 'PERSISTENT_SELECTED_' + info['version'].upper() + '_PV2', 'answer_writer': MODEL['name'] + ' (same server as selection)',
                          'query_queue': Q, 'provider_parallel': 1, 'model': MODEL['name'], 'graph': SNAPSHOT_ID, 'mode': 'SEMANTIC_QUERY',
                          'full_acceptance_complete': False, 'visitor_conversations_isolated': True, 'fixed_web_expiry_seconds': None,
@@ -632,6 +800,16 @@ write_json(STATE / 'deployment_settings.private.json', {
     'gpu_index': info['gpu_index'], 'service_started_at': time.time(), 'records': bool(records)}, indent=1)
 event('SERVICE_START', pid=os.getpid(), endpoint=ENDPOINT['kind'])
 threading.Thread(target=model_loop, daemon=True).start()
+
+
+def keep_loop():
+    """보관 사본 정리 — 다시 오지 않는 방문자의 것도 하루가 지나면 지운다."""
+    while not STOP.exists():
+        delivery_recovery.sweep(str(STATE))
+        time.sleep(3600)
+
+
+threading.Thread(target=keep_loop, daemon=True).start()
 try:
     while not STOP.exists():
         http.handle_request()

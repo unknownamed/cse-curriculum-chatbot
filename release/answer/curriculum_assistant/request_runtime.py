@@ -43,9 +43,14 @@ class Budget:
     partial_events: list = field(default_factory=list)   # (요청 시작부터 초, 앞부분)
     partial_stopped: bool = False     # 앞부분 검사에 걸려 더 내지 않음
     visitor: object = None            # 앞부분은 같은 방문자에게만
+    grace: float = 0.0                # [12-25] 상한이 됐을 때 이미 답을 쓰고 있으면 더 기다리는 초(쓰다 만 맞는 답을 버리지 않게)
+    writing: bool = False             # 작성 모델의 첫 글자를 받았음
+
+    def limit(self):
+        return self.seconds + (self.grace if self.writing else 0.0)
 
     def remaining(self):
-        return max(0.0, self.seconds - (time.monotonic() - self.started))
+        return max(0.0, self.limit() - (time.monotonic() - self.started))
 
     def check(self):
         if self.cancelled.is_set():
@@ -103,7 +108,7 @@ class Budget:
             calls = [{k: v for k, v in call.items() if k != "started"} for call in self.calls]
             return {"request_id": self.request_id, "stage": self.stage,
                     "elapsed_seconds": round((self.finished or time.monotonic()) - self.started, 3),
-                    "budget_seconds": self.seconds, "model_call_count": len(calls),
+                    "budget_seconds": self.limit(), "model_call_count": len(calls),
                     "model_call_limit": self.max_calls, "calls": calls,
                     "queue_ahead": self.queue_ahead, "queued_seconds": self.queued_seconds,
                     "estimated_wait_seconds": self.estimated_wait(),
@@ -145,8 +150,8 @@ class Runtime:
     The HTTP response deadline is independent of a provider's socket timeout.
     Late provider replies cannot execute the graph or replace a cancelled answer.
     """
-    def __init__(self, *, seconds=TOTAL_SECONDS, max_calls=MAX_MODEL_CALLS, lanes=None, queue_limit=None, queue_seconds=None):
-        self.seconds, self.max_calls = seconds, max_calls
+    def __init__(self, *, seconds=TOTAL_SECONDS, max_calls=MAX_MODEL_CALLS, lanes=None, queue_limit=None, queue_seconds=None, grace=0.0):
+        self.seconds, self.max_calls, self.grace = seconds, max_calls, grace
         self.lanes = _setting('CURRICULUM_QUERY_LANES', 1) if lanes is None else lanes
         self.queue_limit = _setting('CURRICULUM_QUERY_QUEUE_LIMIT', 0) if queue_limit is None else queue_limit
         self.queue_seconds = _setting('CURRICULUM_QUERY_QUEUE_SECONDS', 60) if queue_seconds is None else queue_seconds
@@ -189,7 +194,7 @@ class Runtime:
         with self.lock:
             if request_id in self.requests:
                 raise ValueError("REQUEST_ID already used")
-            budget = Budget(request_id, self.seconds, self.max_calls)
+            budget = Budget(request_id, self.seconds, self.max_calls, grace=self.grace)
             budget.compute = self.compute
             if self.running >= self.lanes or self.waiting:
                 if len(self.waiting) >= self.queue_limit:

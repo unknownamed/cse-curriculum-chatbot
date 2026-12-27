@@ -1,8 +1,8 @@
 {
   "_설명": "이 파일을 config/settings.json으로 복사해 <...> 자리를 채운다. 경로는 절대 경로이거나 저장소 최상위 기준 상대 경로. 비밀값·공개 주소는 두지 않는다(서버 접속 정보는 local_tools.inventory 모듈이 읽는다).",
-  "version": "h15ps",
+  "version": "h15ps-full12zzl9v",
   "release": {
-    "graph_sha256": "9f3a5db630064c4d1e811048fb067de20b7ec3d4f98e5b188bc0ac3c98631716"
+    "graph_sha256": "b8366c8ec18844b1d052e52639b32ed07f0eb4e2d9d5b0486d1d0a58f8440550"
   },
   "model": {
     "name": "qwen3.8:27b-q4_K_M",
@@ -39,10 +39,12 @@
       "seconds": 300
     },
     "turn_seconds": 30,
+    "writing_grace_seconds": 60,
     "max_model_calls": 3,
     "max_question_chars": 2000,
     "conversation_limit_turns": 30,
-    "records": false
+    "records": false,
+    "grad_records": false
   },
   "neo4j": {
     "source": "<Neo4j Community 5.26 설치 폴더 — 읽기만>",
@@ -58,6 +60,15 @@
     "inventory": "<서버 접속 모듈 .py 경로 — README의 서버 접속 모듈 참고>",
     "cloudflared": "<cloudflared.exe 경로 — 공개 주소가 필요할 때만>",
     "cloudflared_sha256": "f096265ec2fcbe9bb6e2d64268db167ced3fcbb83d894bdb9e2fcdb26f2ea7e2",
-    "official_pdf": "<2026년도 교육과정(컴퓨터공학과).pdf 경로 — sha256이 release/profile.json과 같아야 함>"
+    "official_pdf": "<2026년도 교육과정(컴퓨터공학과).pdf 경로 — sha256이 release/profile.json과 같아야 함>",
+    "pylib": ""
+  },
+  "admin": {
+    "_설명": "관리자 화면(/admin)은 이 PC에서만 열린다. public을 true로 바꾸면 공개 주소에서도 열린다. 비밀번호는 release/admin/set_admin_password.py로 직접 정한다.",
+    "code_root": "release/admin",
+    "store_root": "runtime/extensions",
+    "users_file": "runtime/extensions/admin_users.private.json",
+    "pylib": "",
+    "public": false
   }
 }

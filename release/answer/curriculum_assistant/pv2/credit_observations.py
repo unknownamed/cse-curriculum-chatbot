@@ -170,10 +170,38 @@ def replacements(graph, requirement):
     return out
 
 
+def leaves(graph, requirement, nodes=None, seen=frozenset()):
+    """그래프 '합계' 관계를 끝까지 따라간 몫들(전공 → 전공필수·최소전공 전공선택·심화전공 전공선택)."""
+    nodes = requirements(graph) if nodes is None else nodes
+    parts = [p for p in graph.sources(requirement, SUMS) if p in nodes and requirement not in seen]
+    return set().union(*[leaves(graph, p, nodes, seen | {requirement}) for p in parts]) if parts else {requirement}
+
+
+def replaced_sum(graph, requirement):
+    """[12-27 F575] '(22학번) 전공 60 들었는데 얼마나 더?'에 19쪽 표에 전공 합계 칸이 없어 비교하지 않음 — 그 요건을 이루는 몫 전부를 같은 19쪽 행의 칸들이 빠짐도 겹침도 없이 대신하면(전공필수 21 + 전공선택 57) 그 칸들의 합.
+    칸 하나라도 없으면 셈하지 않는다(졸업학점처럼 표가 몫을 다 주지 않는 요건)."""
+    nodes = requirements(graph)
+    whole = leaves(graph, requirement, nodes)
+    if len(whole) < 2 or replacements(graph, requirement):
+        return []
+    rows = {}
+    for rid in nodes:
+        part = leaves(graph, rid, nodes)
+        if rid != requirement and part < whole:
+            for r in replacements(graph, rid):
+                rows.setdefault(r["row"], []).append((part, rid, r))
+    out = []
+    for row, cells in rows.items():
+        if sum(len(part) for part, _rid, _r in cells) == len(whole) == len(set().union(*[part for part, _rid, _r in cells])):
+            out.append({"row": row, "span": cells[0][2]["span"], "value": sum(r["value"] for _part, _rid, r in cells),
+                        "printed": " + ".join("%s %s" % (label(nodes[rid]), r["printed"]) for _part, rid, r in cells), "sum": True})
+    return out
+
+
 def basis(graph, selection):
     """비교 기준 교육과정. expand.expand의 '자료 연도 요건과 무관(unrelated)' 판단과 같은 규칙이다.
     - 교육과정 적용연도가 정해졌고(학생이 말함 또는 확정 단계가 입학연도로 정함) 자료 연도와 겹치지 않으면 'historical'
-    - 입학연도만 있고 그 학생이 자료 연도 학번(전과·편입 등 다른 유형 아님)이 아니면 'unknown'(적용연도 미확인)
+    - 입학연도만 있고 그 학생이 자료 연도 학번(전과·편입 등 다른 유형 아님)이 아니면 'unknown'(적용연도 미확인). 19쪽이 적용연도를 따로 정한 구간의 학번은 두 연도에 걸리는 조항이 같으면 'historical'
     - 그 밖(연도를 말하지 않음, 2026학번, 2026을 포함한 적용연도)은 'current'"""
     slots = selection.get("slots") or {}
     year = graph.curriculum["연도"]
@@ -189,7 +217,9 @@ def basis(graph, selection):
         ordinary = slots.get("student_type") in (None, current, prior)
         cur = graph.nodes[current]["attrs"].get("admission_year") if current else None
         if not (ordinary and admission == (cur, cur)):
-            return {"kind": "unknown"}
+            from .expand import either_text, either_year
+            both = either_year(graph, selection.get("confirm_exception_span"), admission)   # [12-26 F515] 입학연도와 19쪽이 따로 정한 연도의 조항이 모두 같으면 어느 쪽인지 몰라도 기준값이 정해진다
+            return {"kind": "historical", "span": tuple(sorted(both[:2])), "text": either_text(both), "how": "입학연도와 19쪽이 따로 정한 연도의 기준값이 같음"} if both else {"kind": "unknown"}
     return {"kind": "current"}
 
 
@@ -197,6 +227,9 @@ def comparisons(graph, observations, selection=None):
     """학생이 말한 학점(observations)을 비교 기준 교육과정의 기준값과 비교한 행(문장이 아니라 값).
     '출처'는 기준값이 나온 그래프 항목의 출처다. 행 전체는 기록(sel['credit_comparison'])에, 같은 행이 작성 입력에 간다."""
     from .expand import sources
+    from .said_credits import _OTHER_TYPE
+    read = str((selection or {}).get("question_resolved") or "")
+    single = not (_OTHER_TYPE.search(read) or re.search(r"최소\s*전공", read))   # [12-27 F575] 복수전공 학생 등이 말한 전공 학점은 단일전공 합계와 견주지 않음
     base = basis(graph, selection or {})
     year = graph.curriculum["연도"]
     rows = []
@@ -210,17 +243,17 @@ def comparisons(graph, observations, selection=None):
             standard, where, origin = attrs["value"], "%d 교육과정" % year, node
         elif base["kind"] == "historical":
             lo, hi = base["span"]
-            cover = [r for r in replacements(graph, rid) if r["span"][0] <= hi and lo <= r["span"][1]]
+            cover = [r for r in replacements(graph, rid) or (replaced_sum(graph, rid) if single else []) if r["span"][0] <= hi and lo <= r["span"][1]]   # [12-27 F575]
             inside = all(any(r["span"][0] <= y <= r["span"][1] for r in cover) for y in range(lo, hi + 1))
             if cover and inside and len({r["value"] for r in cover}) == 1:
                 standard = cover[0]["value"]
                 printed = cover[0]["printed"] if cover[0]["printed"] != str(standard) else None
                 origin = graph.nodes[cover[0]["row"]]
-                where = "교육과정 적용연도 %s (%s, 19쪽 경과조치 %s 행)" % (
-                    _span_text(base["span"]), base["how"], ", ".join(_span_text(r["span"]) for r in cover))
+                where = "교육과정 적용연도 %s (%s, 19쪽 경과조치 %s 행%s)" % (
+                    base.get("text") or _span_text(base["span"]), base["how"], ", ".join(_span_text(r["span"]) for r in cover), "의 두 칸을 프로그램이 더한 값" if cover[0].get("sum") else "")
             else:
                 row.update({"결과": "비교하지 않음", "이유": "교육과정 적용연도 %s의 이 요건 기준값을 자료(19쪽 경과조치)가 주지 않음 — "
-                            "%d 교육과정 기준은 이 학생의 적용 기준이 아니므로 비교하지 않음" % (_span_text(base["span"]), year)})
+                            "%d 교육과정 기준은 이 학생의 적용 기준이 아니므로 비교하지 않음" % (base.get("text") or _span_text(base["span"]), year)})
         else:
             row.update({"결과": "비교하지 않음", "이유": "이 학생의 교육과정 적용연도를 확인하지 못해 기준값을 정할 수 없음 — "
                         "%d 교육과정 기준이 이 학생에게 적용되는지 확인하지 않음" % year})
@@ -263,11 +296,19 @@ def sum_rows(graph, observations):
             got += sub
         return got
 
+    def leaves(r, seen):
+        parts = [p for p in graph.sources(r, SUMS) if p in nodes and r not in seen]
+        return set().union(*[leaves(p, seen | {r}) for p in parts]) if parts else {r}
+
     rows = []
     for rid, node in nodes.items():
         if rid in said:
             continue
         used = cover(rid, frozenset())
+        if not used:   # [12-25 F251] '전필 15, 전선 30 들었어. 전공 몇 학점 더?' — 전공선택 57이 최소전공 24와 심화전공 33을 함께 덮는 꼴
+            whole = leaves(rid, frozenset())
+            part = [p for p in said if leaves(p, frozenset()) <= whole]
+            used = part if len(whole) > 1 and sum(len(leaves(p, frozenset())) for p in part) == len(whole) == len(set().union(*[leaves(p, frozenset()) for p in part])) else None
         if not used or len(used) < 2 or len(set(used)) != len(used):
             continue
         total = sum(said[p] for p in used)
@@ -286,11 +327,11 @@ def input_checks(graph, invalid):
              "이유": "이 교육과정에 실린 과목의 이수학점은 모두 정수(프로그램이 과목 표에서 확인)"} for row in invalid]
 
 
-def attach(note, rows, checks, instruction):
+def attach(note, rows, checks, instruction, keep_resolved=False):
     """작성 입력에 비교 행을 확정값으로 넣는다. 고르기의 질문 풀이는 학생이 말하지 않은 학점의 근거가 아니므로 뺀다(h판 비교 경로와 같음).
     '처리'(instruction)는 질문 바로 뒤에 둔다(writer.note의 칸 차례와 같음). 개인 판정 안내의 처리 줄은 이것으로 바뀐다."""
     rest = {k: v for k, v in note.items() if k not in ("질문", "질문 풀이", "처리")}
-    out = {"질문": note["질문"], "처리": instruction, **rest}
+    out = {"질문": note["질문"], **({"질문 풀이": note["질문 풀이"]} if keep_resolved and note.get("질문 풀이") else {}), "처리": instruction, **rest}   # [12-24 P149] 이어 묻는 질문은 풀이가 없으면 앞 조건을 알 길이 없음
     out.setdefault("프로그램이 확정한 값", [])
     out["프로그램이 확정한 값"] = list(out["프로그램이 확정한 값"]) + list(rows) + list(checks)
     return out

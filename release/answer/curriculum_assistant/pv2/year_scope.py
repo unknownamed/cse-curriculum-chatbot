@@ -5,7 +5,7 @@ AXES = {'admission_year': '입학연도', 'curriculum_year': '교육과정 적�
 _YEAR = r"[’']?(?:[0-9]{4}|[0-9]{2})(?![0-9])"
 _SPAN = re.compile(
     rf'(?<![0-9A-Za-z])(?P<start>{_YEAR})\s*(?:학년도|년도|년)?'
-    rf'(?:\s*(?:[~～〜∼\-–—]|부터|에서|내지)\s*(?P<end>{_YEAR})\s*(?:학년도|년도|년)?(?:\s*까지)?)?'
+    rf'(?:(?:\s*학번)?\s*(?:[~～〜∼\-–—]|부터|에서|내지)\s*(?P<end>{_YEAR})\s*(?:학년도|년도|년)?(?:\s*까지)?)?'
 )
 # These modifiers preserve an explicit date's grammatical attachment. They do
 # not identify the academic event; the model must quote that event and date.
@@ -15,8 +15,9 @@ _ADVERBIAL = r'(?:(?:처음(?:으로)?|(?:곧)?바로|정식으로|공식적으�
 # 전과·편입·재입을 품은 낱말('전과로 들어왔어')은 받지 않는다 — 그 학생은 입학연도로 적용 교육과정을 정하지 않는 유형.
 _NOT_ENTRY = r'(?![0-9A-Za-z가-힣]*(?:전과|편입|재입))'
 _MID = r'(?:' + _NOT_ENTRY + r'[A-Za-z가-힣][0-9A-Za-z가-힣]*?(?:으로|로|에서|에)\s*|' + _NOT_ENTRY + r'[A-Za-z가-힣][0-9A-Za-z가-힣]*(?<![고며서면게니])\s+)?'   # 이음 꼴로 끝나는 낱말('졸업하고')은 사이 사건이라 받지 않음
+_WHEN = r'(?:(?:(?:1[0-2]|[1-9])월|[12]학기)(?:에)?\s*)?'   # [12-25 P209] '2024년 3월에 입학', '2024학년도 1학기에 입학'
 _BEFORE = {
-    'admission_year': re.compile(r'(?:입학(?:\s*(?:연도|년도))?|학번)' + _FOCUS + r'(?:\s*(?:는|은|이|가|[:：=]))?\s*$'),
+    'admission_year': re.compile(r'(?:입학(?:\s*(?:연도|년도))?|(?<![0-9])(?<![0-9]\s)학번)' + _FOCUS + r'(?:\s*(?:는|은|이|가|[:：=]))?\s*$'),
     'curriculum_year': re.compile(
         r'(?:교육과정(?:\s*(?:적용\s*)?(?:연도|년도|기준))?|적용\s*(?:교육과정|연도|년도))'
         + _FOCUS + r'(?:\s*(?:는|은|이|가|[:：=]))?\s*$'
@@ -25,7 +26,7 @@ _BEFORE = {
 _AFTER = {
     # [cons_20261202h2 ⑥ T7] '2014년에 컴공 신입학'(HOLDOUT10:D01:6)처럼 연도 뒤 낱말 하나(학과 이름 등)를 사이에 둔 '신입학'도 입학연도.
     # '신입학'만 받는다(편입학·재입학은 '신입학'이 아님 — 그 학생의 입학연도로 적용 교육과정을 정하지 않는 유형).
-    'admission_year': re.compile(r'^\s*(?:학번|(?:에\s*)?' + _MID + _ADVERBIAL + r'(?:입학(?!\s*(?:연도|년도))|들어(?:왔|온|와|갔|간)|신입생)'
+    'admission_year': re.compile(r'^\s*(?:학번|(?:에\s*)?' + _WHEN + _MID + _MID + _ADVERBIAL + r'(?:입학(?!\s*(?:연도|년도))|들어(?:왔|온|와|갔|간)|신입생)'
                                  r'|(?:에\s*)?(?:[0-9A-Za-z가-힣]+\s+)?' + _ADVERBIAL + r'신입학)'),
     'curriculum_year': re.compile(r'^\s*(?:의\s*)?교육과정'),
 }

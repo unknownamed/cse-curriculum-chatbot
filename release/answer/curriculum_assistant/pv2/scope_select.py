@@ -94,15 +94,27 @@ def mark_periods(kg, sel, *parts):
         if not span: return
         if not _meets(span, det):
             removed = [k for k in (OPEN_KEY, '대조한 연도에 대한 근거 권한', '요청한 교육과정과 겹치는 적용연도') if k in x]
+            words = [v for v in x.get(OPEN_KEY) or [] if str(v).startswith('약어 풀이')]   # [12-24 일반질문-5] 원문이 약어를 풀이하지 않았다는 것은 적용연도와 상관없음(지우면 작성이 뜻을 지어냄)
             for k in removed: x.pop(k)
+            if words: x[OPEN_KEY] = words
             x[APPLY_KEY] = {'결과': '적용되지 않음', '대조한 적용연도': _show(span), '적용연도를 정한 방법': how,
                             '이 조항의 원문 교육과정 적용연도': _show(det)}
             log.append({'규칙': '가', '항목': nid, '자리': path, '뺀 칸': removed})
+        elif paren and paren[0] <= span[0] and span[1] <= paren[1]:
+            # [12-25 P87·P169·P224] 물은 연도가 괄호 연도 안: 괄호를 해제 대상 연도로 읽든 요건이 있던 연도로 읽든 이 해제가 적용된다(05_판정규칙 R2) — 뜻이 열려 있다는 말을 빼고 결과를 값으로
+            words = [v for v in x.get(OPEN_KEY) or [] if str(v).startswith('약어 풀이')]
+            removed = [k for k in (OPEN_KEY, paren_key, '대조한 연도에 대한 근거 권한') if k in x]
+            for k in removed: x.pop(k)
+            if words: x[OPEN_KEY] = words
+            if vals and paren_key in vals: vals['이 조항에 적힌 연도'] = vals.pop(paren_key)
+            x[APPLY_KEY] = {'결과': kg.nodes[nid]['attrs'].get('effect') or '적용됨', '대조한 적용연도': _show(span), '적용연도를 정한 방법': how,
+                            '이 조항에 적힌 연도': _show(paren), span_key: _show(det)}
+            log.append({'규칙': '가4', '항목': nid, '자리': path, '뺀 칸': removed})
         elif paren and not _meets(span, paren):
             removed = [k for k in ('대조한 연도에 대한 근거 권한', '요청한 교육과정과 겹치는 적용연도') if k in x]
             for k in removed: x.pop(k)
             x[APPLY_KEY] = {'결과': '원문이 정하지 않음', '대조한 적용연도': _show(span), '적용연도를 정한 방법': how,
-                            span_key: _show(det), paren_key: _show(paren)}
+                            span_key: _show(det), paren_key: _show(paren), '대조한 적용연도가 괄호 연도 안에 드는가': '들지 않음'}   # [12-25] '그 문구에 들어가?'의 답
             log.append({'규칙': '가2', '항목': nid, '자리': path, '뺀 칸': removed})
 
     def walk(x, path):
@@ -158,5 +170,17 @@ def mark_prior_reference(kg, sel, groups):
             had = OPEN_KEY in it
             it.pop(OPEN_KEY, None)
             it['적용 상태'] = '이 학생에게 적용되지 않음 — %s (%s)' % (rule[0], ', '.join(rule[1]))
+            swap = _replaced(kg, sel).get(it.get('항목'))   # [12-25] 이 연도의 경과조치가 그 항목을 대신하면 무엇이 대신하는지 — '적용 안 됨'만 적으면 작성이 두 규정이 부딪친다고 답함(HOLDOUT17:D02:6)
+            if swap: it['적용 상태'] = "이 학생에게 적용되지 않음 — 경과조치 '%s'이 이 항목을 대신함" % "'·'".join(swap)
             log.append({'규칙': '나', '항목': it.get('항목'), '자리': 'groups/' + label, '뺀 칸': [OPEN_KEY] if had else []})
     return log
+
+
+def _replaced(kg, sel):
+    """확정한 적용연도에 드는 19쪽 조항이 '대신함'으로 이어진 2026 항목 → {항목 이름: [조항 이름…]}."""
+    span = _bounds((sel.get('slots') or {}).get('curriculum_year')); out = {}
+    if not span: return out
+    for nid, det, _paren in period_index(kg).values():
+        if not _meets(span, det): continue
+        for t in kg.targets(nid, '경과조치가 대신함'): out.setdefault(kg.name(t), []).append(kg.name(nid))
+    return out

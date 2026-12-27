@@ -75,8 +75,12 @@ def _index(kg):
         ids |= {f['source']['property_id'] for n in kg.nodes.values() for f in n.get('facts') or []
                 if isinstance(f.get('source'), dict) and f['source'].get('property_id')}
         grams = set()
+        # [12-25 F302] 지시문의 '디지털커뮤니케이션','인문예술','사회와문화' 같은 값 나열은 지시가 아니라 이름 — 답이 네 영역의 이름을 따옴표로 늘어놓았다고 막힘
+        said = {_flat(n['name']) for n in list(kg.nodes.values()) + list(kg.courses.values())} | {_flat(v) for n in kg.courses.values() for v in n['attrs'].values() if isinstance(v, str)}
+        said = sorted({v for x in said for v in (x, x.replace('·', '')) if 2 <= len(v) <= 30 and re.search(r'[가-힣]', v)}, key=len, reverse=True)
+        listed = re.compile(r'(?:[\'"‘’“”`]*(?:%s)[\'"‘’“”`]*[,·/、|]*){3,}' % '|'.join(map(re.escape, said)))
         for text in _instruction_texts(kg):
-            flat = _flat(text)
+            flat = listed.sub('\x00', _flat(text))
             grams |= {flat[i:i + OVERLAP_CHARS] for i in range(len(flat) - OVERLAP_CHARS + 1) if '\x00' not in flat[i:i + OVERLAP_CHARS]}
         reqs = co.requirements(kg)
         labels = {rid: _flat(co.label(n)) for rid, n in reqs.items()}
@@ -137,13 +141,27 @@ def _confirmed(kg, answer, user, ix):
     # 답 문장의 'N학점'으로 허용하는 값: 비교 행의 값·차이, 작성 입력 근거에 'N학점'으로 나온 값, 그 문장에 이름표가 나온 요건의 값(19쪽 값 포함)
     evidence = _credits(json.dumps({k: v for k, v in user.items() if k not in USER_TEXT_KEYS}, ensure_ascii=False))
     course_credits = _course_credits({k: v for k, v in user.items() if k not in USER_TEXT_KEYS})   # [cons_20261202h4 P194]
+    # [12-23 P318] 학생이 이번 질문에 'N학점 더'라고 말한 학점을 더한 값·그 뒤 남는 값과, 기준 원문 표기('57(35)')의 수는 확정값에서 나온 값이다
+    # ('39학점 + 2학점 과목 두 개'처럼 '학점' 바로 뒤가 '더'가 아닌 수는 더하지 않음 — HOLDOUT11:L193은 그대로 막음)
+    more = {_dec(m) for m in re.findall(r'(?<![\d.])(\d+(?:\.\d+)?)\s*학점\s*(?:을|를|만|정도|쯤)?\s*더', str(user.get('질문') or ''))}
+    after = {}
+    for r in rows:
+        s, b = _dec(r['학생이 말한 학점']), _dec(r['기준 학점'])
+        after[id(r)] = {abs(b - s - m) for m in more if m is not None and s is not None and b is not None}
+        row_values |= after[id(r)] | {s + m for m in more if m is not None and s is not None} | _numbers(str(r.get('기준 원문 표기') or ''))
+    from .grad_numbers import _up, turns_of
+    row_values |= {v for a, n in turns_of(user, user.get('질문'), json.dumps(user, ensure_ascii=False)) for v in (_up(a, n), n * _up(a, n), a / n, round(a / n, 1), round(a / n, 2))}   # '28학점을 3학기에 → 한 학기에 전공 10학점씩' · [12-26 F369] '31학점을 두 학기에 → 15.5학점씩'
+    row_values |= general_fix.whole_left(user, json.dumps(user, ensure_ascii=False))   # [12-25 F339] '교양 30학점과 전공 60학점을 합해 90학점 … 졸업까지 40학점'(130 − 90)
+    row_values |= general_fix.numbers_of(user.get('프로그램이 확정한 값') or [])   # [12-24 P99·P63] 더 들은 뒤 학점·상한 적용 학점도 확정값
+    row_values |= {v for r in user.get('계산') or [] if isinstance(r, dict) for v in _numbers(str(r.get('답') or ''))}   # [12-26 F358] 프로그램이 셈해 준 답의 수('80학점 — 교양 34 + 전공 28 + …')를 틀린 값으로 보고 답을 막음
+    row_values |= {v for r in (user.get('말씀하신 과목 기준 계산') or {}).get('요건별') or [] for v in _numbers(str(r.get('말씀하신 과목으로 채운 학점') or ''))}   # [12-27 F596] 말한 과목으로 셈한 18학점을 틀린 값으로 보고 맞는 답(전공 60학점 남음)을 막음
     missing, mismatch = [], []
     for r in rows:
         lab = _flat(r['요건'])
         s, d = _dec(r['학생이 말한 학점']), _dec(r['부족 학점'])
         if lab not in flat and s not in numbers:
             missing.append({'요건': r['요건'], '빠진 것': '비교 항목'})
-        elif d and d not in numbers:
+        elif d and d not in numbers and not (after[id(r)] & numbers):
             missing.append({'요건': r['요건'], '빠진 것': '부족 학점 %s' % format(d, 'f')})
     labels = [_flat(r['요건']) for r in rows]
     students = {_dec(r['학생이 말한 학점']) for r in rows}
@@ -173,12 +191,29 @@ def _confirmed(kg, answer, user, ix):
         # [cons_20261211h15d P230] 학생 학점과, 이 문장에 허용 값으로 쓴 기준값(19쪽 경과조치 값처럼 근거에 'N학점' 꼴이 아닌 값 포함)의 차 —
         # '41학점 … 경과조치 기준(전공선택 48학점)까지 7학점'(외부 CL-T-07). 위의 차(used)는 근거의 'N학점' 꼴 값과만 셈.
         allowed |= {abs(s - x) for s in students if s is not None for x in _credits(sentence) & allowed}
+        # [12-25 F258] 셈을 그대로 적은 합 — '교양 35학점(33+2)': 더한 두 수가 학생 학점·허용 값·질문 풀이에 있으면 그 합도 맞는 값
+        told = students | allowed | _numbers('%s %s' % (user.get('질문') or '', user.get('질문 풀이') or ''))
+        for m in re.finditer(r'(\d+)\s*학점\s*\(\s*(\d+)\s*(?:학점)?\s*\+\s*(\d+)\s*(?:학점)?\s*\)', sentence):
+            t, a, b = map(Decimal, m.groups())
+            if a + b == t and a in told and b in told: allowed.add(t)
+        # [12-25 F287] 'a + b (+ c) = t'의 항이 모두 아는 값이거나, 한 문장에 함께 적은 아는 학점끼리의 합('42학점까지만 인정되므로 78학점과 합하면 120학점')
+        each = {_dec(m) for m in re.findall(r'(\d+)\s*학점\s*(?:짜리|씩)?\s*(?:과목|수업|강의)?\s*(?:을|를)?\s*(?:두|세|네|다섯|여섯|일곱|여덟|[2-9])\s*(?:개|과목)', str(user.get('질문') or ''))}   # '2학점 과목 두 개'의 2를 한 번만 더한 합은 그대로 막음
+        for m in re.finditer(r'(\d+)\s*(?:학점)?((?:\s*\+\s*\d+\s*(?:학점)?)+)\s*=\s*(?:총\s*|약\s*)?(\d+)', sentence):
+            parts = [Decimal(m[1])] + [Decimal(x) for x in re.findall(r'\d+', m[2])]
+            if sum(parts) == Decimal(m[3]) and all(p in told and p not in each for p in parts): allowed.add(Decimal(m[3]))
+        if re.search(r'합|더하|더한|모두|총|\+', sentence):
+            here = [x for x in (Decimal(m) for m in re.findall(r'(?<![\d.])(\d+(?:\.\d+)?)\s*학점', sentence)) if x in allowed and x not in each][:8]; allowed |= {sum(c) for k in (2, 3, 4) for c in itertools.combinations(here, k)}   # [12-25 F316] '교양 3학점, 전공 3학점으로 총 6학점' — 같은 수가 두 번 나와도 각각 센다
         wrong = sorted(format(n, 'f') for n in _credits(sentence) - allowed)
         if wrong:
             mismatch.append({'값': wrong, '문장': sentence.strip()[:120]})
     if missing: problems.append({'kind': 'CONFIRMED_VALUE_MISSING', 'values': missing})
     if mismatch: problems.append({'kind': 'CONFIRMED_VALUE_MISMATCH', 'values': mismatch})
     return problems
+
+
+def _denied(sentence, base):
+    """[12-26 F401] '2026학번 기준인 34학점이 아닙니다'·'34학점 기준은 적용되지 않습니다' — 그 값이 이 학생의 기준이 아니라고 한 말을 뺀 문장. '34학점을 채우지 않으면 졸업할 수 없습니다'는 그대로 본다."""
+    return re.sub(r'(?<![\d.])%s\s*학점\s*(?:이상\s*)?(?:이라는\s*)?(?:기준|요건|조건)?\s*(?:이|은|는|을|를|가|도|으로|로)?\s*(?:아니(?!면)|아닙|아닌|적용(?:되|하|받)\S{0,2}\s*않|적용\s*(?:안|대상이\s*아)|해당(?:되|하)\S{0,1}\s*않|요구(?:되|하)\S{0,1}\s*않|필요(?:하지\s*않|\S{0,1}\s*없)|채우지\s*않아도|채울\s*필요\S{0,1}\s*없)' % re.escape(format(base, 'f')), ' ', sentence)
 
 
 def _superseded(kg, answer, user, ix):
@@ -197,7 +232,7 @@ def _superseded(kg, answer, user, ix):
             # [cons_20261202h4 P194] 학생 적용 구간 밖의 연도를 함께 쓴 문장은 그 구간 학생의 값을 밝힌 것(HOLDOUT11:D03:3 '21학점은 적용연도 2011~2020인 학생 기준')
             if any(1990 <= n <= 2100 and n == n.to_integral_value() and not span[0] <= n <= span[1] for n in nums):
                 continue
-            if ix['labels'][rid] in _flat(sentence) and base in _credits(sentence) and own not in nums and year not in nums:
+            if ix['labels'][rid] in _flat(sentence) and base in _credits(_denied(sentence, base)) and own not in nums and year not in nums:
                 hits.append({'요건': co.label(ix['reqs'][rid]), '자료 연도 값': format(base, 'f'), '이 학생 기준값': format(own, 'f'),
                              '문장': sentence.strip()[:120]})
     return [{'kind': 'SUPERSEDED_VALUE_FOR_STUDENT', 'values': hits}] if hits else []
@@ -320,4 +355,8 @@ def check(kg, answer, question, user, route):
     ix = _index(kg)
     return (_confirmed(kg, answer, user, ix) + _superseded(kg, answer, user, ix) + _internal(answer, ix)
             + _instruction(answer, ix) + _student_values(kg, answer, question, user, route, ix)
-            + _quoted_demand(answer, question, user) + _graduation_verdict(answer, user, route))
+            + _quoted_demand(answer, question, user) + _graduation_verdict(answer, user, route)
+            + general_check.check(kg, answer, question, user))   # [12-24 문제 재검토]
+
+
+from . import general_check, general_fix   # noqa: E402  [12-24] 서로 부르므로 맨 끝에서

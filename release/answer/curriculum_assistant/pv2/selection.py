@@ -143,7 +143,7 @@ def menu(kg):
         rows = [n for n in kg.concepts if n['topic'] == tid]
         if rows:
             lines.append('## ' + kg.topic_path(tid))
-            lines += [f"{NODE_HEAD}{n['id']} | {n['name']} | {n['kind']}" + (' | %s 해당 없음' % kg.curriculum['줄임'] if not kg.applies(n['id']) else '') + table_hint(n) + value_hint(n) + predicates.get(n['id'], '') for n in rows]
+            lines += [f"{NODE_HEAD}{n['id']} | {n['name']} | {n['kind']}" + (' | %s 해당 없음' % kg.curriculum['줄임'] if not kg.applies(n['id']) else '') + table_hint(n) + value_hint(n) + (' | ' + n['attrs']['menu_hint'] if n['attrs'].get('menu_hint') else '') + predicates.get(n['id'], '') for n in rows]   # [확장 12-23 P301] menu_hint: 확장 층 표의 줄·칸 이름
     # v323: 과목을 이수구분·영역 소제목 아래에 둔다(과목 줄만 보고 전공필수인지·어느 영역인지 알 수 있게 — 예: 졸업논문 → 전공필수 → 전공필수 대체 불가 규정)
     group = lambda n: tuple(x for x in (n['attrs']['part'], n['attrs'].get('classification'), n['attrs'].get('area')) if x)
     # 소제목 순서: 전공 먼저, 그 안에서는 위 메뉴의 영역 항목 순서(영역·이수구분 이름이 같은 영역 항목의 자리, 없으면 뒤)
@@ -224,17 +224,30 @@ def output_format(kg):
     # [cons_20261124s1b] mentions를 nodes 앞에(칸·값·지시문 그대로, 차례만) — S1에서 과목을 가리킬 자리가 nodes 뒤라 그 흐름이 nodes에서
     # 영역·묶음 ID로 나가고 심하면 메뉴 차례로 12개를 늘어놓던 것(consolidation_20261124/42_S1_항목과다.txt, 고칠 것 P51)
     order = ['학생 조건 기록'] + [k for k in fmt['required'] if k != 'route'] + ['route']
-    return dict(fmt, required=order, properties={k: fmt['properties'][k] for k in order})
+    return _drop_empty_enums(dict(fmt, required=order, properties={k: fmt['properties'][k] for k in order}))   # [확장 12-16]
+
+
+def _drop_empty_enums(schema):
+    """[확장 12-16] 고를 값이 하나도 없는 선택지(학생 유형·요건 영역이 없는 추가 교육과정 그래프)는 anyOf에서 뺀다.
+    빈 enum은 llama-server가 형식 변환을 거절한다. 값이 있으면 그대로라 기본 그래프의 형식은 글자까지 같다."""
+    if isinstance(schema, list):
+        return [_drop_empty_enums(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {k: _drop_empty_enums(v) for k, v in schema.items()}
+    if isinstance(out.get('anyOf'), list):
+        out['anyOf'] = [x for x in out['anyOf'] if not (isinstance(x, dict) and x.get('enum') == [])]
+    return out
 
 
 LOG_HEAD = ('[앞 대화 기록 — 프로그램이 이 대화의 앞 물음과 답 전체에서 뽑은 표. "처음에·아까·그것" 같은 말이 가리키는 대상, '
             '앞에서 말한 입학연도·교육과정 적용연도·학년·학기 같은 조건은 여기서 찾는다]')
 
 
-def request(kg, system_text, fmt, history, question, model, options, log=None):
+def request(kg, system_text, fmt, history, question, model, options, log=None, note=None):
     """v333(pv30): log = 대화 기록표(convlog.table — 앞 대화 전체, 턴마다 한 줄). 있으면 이번 질문 글 앞에 붙인다(사용자 글 쪽에 두어야 27B가 찾음 —
     review/가설가르기_결과_20261120.md의 배치 결과). 최근 몇 턴의 원문은 지금처럼 앞 메시지로 준다."""
-    messages = [{'role': 'system', 'content': system_text}]
+    messages, asked = [{'role': 'system', 'content': system_text}], question
     # Exact dialogue, with stable user-turn numbers for explicit cross-turn references.
     turn = 0
     for message in history:
@@ -245,13 +258,20 @@ def request(kg, system_text, fmt, history, question, model, options, log=None):
             messages.append({'role': 'assistant', 'content': message['content']})
     from .course_mentions import suggestions
     candidates = suggestions(question, kg.courses)
+    if note and history:   # [12-24] 이수 내역이 있고 앞 대화가 있는 턴에만
+        from .short_names import more_suggestions
+        candidates = {**candidates, **{k: v for k, v in more_suggestions(question, kg, candidates, items=True).items() if k not in v[0]}}   # 이름의 앞부분을 그대로 쓴 말('자료')은 줄임말이 아님
     if history:
         question = ('[조건의 출처] 현재 묻는 사람에게 해당하는 학생 유형이 앞 대화에서 밝혀졌으면 '
                     '학생 조건 기록에 그 유형·누구의 말인지·사용자 원문을 남긴다. 타인의 상황이나 가정은 구분한다.\n' + question)
     if candidates:
         references = '\n'.join(f"{word} → {', '.join(names)}" for word, names in candidates.items())
         question = '[과목명에서 추출한 약칭 후보 · 문맥에 맞을 때만 참조]\n' + references + '\n\n' + question
-    messages.append({'role': 'user', 'content': (LOG_HEAD + '\n' + '\n'.join(log) + '\n\n[이번 질문]\n' + question) if log else question})
+    content = (LOG_HEAD + '\n' + '\n'.join(log) + '\n\n[이번 질문]\n' + question) if log else question
+    if note and history:   # [12-24] 앞 질문이 물은 것·이번에 바뀐 것을 먼저 적고 풀이
+        from . import selection_steps as T
+        fmt = T.shape(fmt); content = T.text(messages[1:], note + '\n\n' + content, asked); note = None
+    messages.append({'role': 'user', 'content': (note + '\n\n' + content) if note else content})   # [P262 n] 이수 내역 입력 사실(공통 입력 뒤)
     return {'model': model, 'messages': messages, 'format': fmt, 'stream': False, 'think': False,
             'options': options, 'keep_alive': -1, 'truncate': False}
 
@@ -263,10 +283,13 @@ def _norm(s):
 # [cons_20261124s3] e판 _student_year(학생 조건 기록의 학번 유형을 인용 학번으로 사후에 바로잡음)는 뺐다 — 학번 유형을 고르기가 고르지 않고
 # 입학연도 원문에서 프로그램이 정하므로(parse, student_conditions.cohort) 고칠 대상이 없다. 같은 일을 두 곳에서 하지 않는다.
 
-def parse(kg, content, said='', answers=()):
+def parse(kg, content, said='', answers=(), own_year=None):   # own_year: 화면에 넣은 이수 내역의 학번(없으면 전과 같음)
     """형식이 메뉴 ID로 묶여 있어 보통 그대로 맞다. 그래도 프로그램이 한 번 더 확인한다(모르는 ID는 버리고 기록).
     조건(slots)은 quote가 사용자 글(said = 이번 질문 + 앞 사용자 질문)에 실제로 있을 때만 쓴다."""
     sel = json.loads(content)
+    if own_year:   # 성적표 대화 [12-27 F632·F633]
+        from . import follow_more
+        follow_more.own_only(kg, sel, [said] if isinstance(said, str) else [str(s) for s in said or []])
     scope = sel['list_courses']
     if scope not in ('전체', '일부', '해당없음'):
         raise ValueError('과목 목록 범위')
@@ -280,7 +303,13 @@ def parse(kg, content, said='', answers=()):
     sel.pop('credit_observations', None)   # 옛 칸이 들어와도 버림
     legacy_year = sel.pop('year', None)
     if legacy_year is not None: unsupported['year'] = [legacy_year]   # 옛 꼴 연도 칸은 쓰지 않고 기록만(f와 같음)
-    obs, credit_rows, number_log = SC.bind_numbers(kg, sel.pop('numbers', None) or [], turns, sel['list_courses'])
+    numbers = sel.pop('numbers', None) or []; sel.pop('said_credits', None)
+    years = SC.year_numbers(numbers, turns, answers, kg.curriculum['연도'], sel.get('question_resolved'))      # [12-27 F563] 교육과정·학번의 연도는 학점이 아님
+    if years: sel['연도로 되돌린 숫자'] = [y for _m, y in years]; numbers = [m for m in numbers if not any(m is x for x, _y in years)]
+    if own_year is None and not sel['list_courses']:   # [12-26 F360·F361] 학생이 이 대화에서 말한 학점(앞 질문의 것도) — 비교와 셈이 같은 값을 쓴다
+        numbers, heard = SC.heard(kg, numbers, turns)
+        if heard: sel['said_credits'] = heard
+    obs, credit_rows, number_log = SC.bind_numbers(kg, numbers, turns, sel['list_courses'])
     if obs: sel['credit_observations'] = obs
     if number_log: sel['number_links'] = number_log
     # [cons_20261124s3] 연도 축: 인용만 받아 연도를 읽는다(고칠 것 P27 — 값·인용 어긋남이 형식에서 없음)
@@ -290,6 +319,10 @@ def parse(kg, content, said='', answers=()):
             year, why = SC.year_from_quote(axis, value.get('quote'), turns)
             if year is not None: kept[axis] = [{'name': axis, 'value': year, 'quote': value.get('quote')}]
             else: unsupported[axis] = [{'name': axis, 'quote': value.get('quote'), '이유': why}]
+    for _m, y in years:      # [12-27 F563] 학점 칸에서 뺀 교육과정 연도는 교육과정 연도 칸으로 — 자료의 연도면 confirm.resolve가 '질문이 자료 연도를 직접 물음'으로 다룬다
+        if y['교육과정']:
+            kept.pop('curriculum_year', None)
+            if y['교육과정'] != kg.curriculum['연도']: kept['curriculum_year'] = [{'name': 'curriculum_year', 'value': y['교육과정'], 'quote': y['말']}]
     for x in sel.pop('conditions', None) or []:
         q = _norm(x.get('quote'))
         ok = x['name'] not in AXES and x['name'] != 'credits' and bool(q) and any(q in t for t in normalized)   # 학점 조건은 numbers 칸으로(옛 꼴은 버림)
@@ -345,11 +378,13 @@ def parse(kg, content, said='', answers=()):
             '사용자 원문': record['사용자 원문'], '사용자 턴': record['사용자_턴']}
     # [cons_20261124s3] 질문 풀이에 사용자 글에 없는 학생 조건이 들어가면 그 말만 지워 작성 입력에 넘긴다(고칠 것 P2 — 질문 풀이가 작성으로 새는 것).
     # 지시어 풀이는 남기려고 통째로 빼지 않는다. 지워도 남으면 질문 풀이를 넘기지 않는다(작성은 질문 원문을 씀).
-    extra = SC.unsupported_conditions(kg, sel.get('question_resolved'), turns)
+    extra = SC.unsupported_conditions(kg, sel.get('question_resolved'), turns, own_year)
     if extra:
         stripped = SC.strip_conditions(sel.get('question_resolved'), extra)
         sel['question_resolved_dropped'] = {'질문 풀이': sel.get('question_resolved'), '사용자 글에 없는 조건': extra, '고친 질문 풀이': stripped}
         sel['question_resolved'] = stripped
+    from .general_fix import asked_names
+    asked_names(kg, sel, turns[-1] if turns else '')   # [12-25 P82]
     sel['nodes'] =[x[len(NODE_HEAD):] if isinstance(x, str) and x.startswith(NODE_HEAD) else x for x in sel.get('nodes', [])]   # v335: 칸 머리를 뗌
     # v335: 메뉴의 ID를 보고 쓴 Cypher·쿼리 뜻 문장에도 머리가 따라 들어온다(개발 세트 2턴: {id: 'N:COND.ENGLISH'}) — 그래프 ID 앞의 머리만 뗀다
     head = re.compile(r'(?<![A-Za-z0-9_])' + re.escape(NODE_HEAD) + r'([A-Za-z][A-Za-z0-9_.]*)')

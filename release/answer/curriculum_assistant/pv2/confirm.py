@@ -23,6 +23,7 @@
   - 교육과정 적용연도를 고르기가 따로 적지 않았다(학생이 적용연도를 직접 말했으면 그것을 따름).
   - 전과·편입·재입학이 없다: 이번 질문에 해당하는 학생 조건 기록·학생 유형 칸, 그리고 이 대화의 사용자 글 전체.
     글 확인은 확정을 막는 쪽으로만 쓴다(그래프 학생 유형 노드 이름과 그 이름에서 '생'을 뗀 말 — 예: 편입·전과·재입학)."""
+import copy as _copy
 import re
 from .year_scope import bounds, mentions
 from . import m7_fixes
@@ -140,10 +141,123 @@ def _own_turns(sel, said, utterance):
     return [t for i, t in enumerate(turns, 1) if i == now or i not in theirs or i in mine]
 
 
+def _not_mine(sel, utterance, student_type):
+    """이번 질문의 대상이 편입생·전과생·재입학생으로 정해졌으면 앞 턴에서 이어 온 내 입학연도와 내 조건은 그 사람의 것이 아니다."""
+    slots = sel.setdefault('slots', {}); q = ((sel.get('slot_quotes') or {}).get('admission_year') or [{}])[0].get('quote') or ''
+    if not q or _norm(q) not in _norm(utterance):
+        slots.pop('admission_year', None); slots['student_type'] = student_type; sel.pop('active_student_condition', None)
+
+
+def in_scope_type(kg, sel, utterance, said=None):
+    """[12-25] 범위 밖으로 골랐지만, 함께 고른 항목이 모두 이 교육과정에 적용되고 그 가운데 사용자가 말한 편입생·전과생·재입학생에게 적용되는 규정이 있으면 그 근거로 답한다
+    (친구가 컴공 편입생인데 '걔도 균형 네 영역 다 돌아야 해?'를 범위 밖으로 돌림 — 편입생 규정은 이 자료에 있음)."""
+    nodes = [n for n in sel.get('nodes') or [] if n in kg.nodes]
+    if sel.get('route') != 'OUT_OF_SCOPE' or not nodes or not all(kg.applies(n) for n in nodes): return
+    types = [n for n in kg.concepts if n['kind'] == '학생 유형' and n['name'] in _NOT_ADMISSION_NAMES]
+    word = lambda n: [w for w in [n['name'], n['name'][:-1]] + list(n.get('attrs', {}).get('aliases') or []) if w and len(_norm(w)) >= 2]
+    every = {w for n in types for w in word(n)}; texts = [_norm(t) for t in list(said or []) + [str(utterance or '')]]
+    told = {n['id'] for n in types if any(_affirmed(_norm(w), t, every) for w in word(n) for t in texts)}
+    rules = [n for n in nodes if kg.nodes[n]['kind'] == '규정' and told & set(kg.targets(n, '적용 대상'))]
+    if not rules: return
+    sel['route'] = 'LOOKUP'; sel['route_from'] = 'OUT_OF_SCOPE'; sel['in_scope_type'] = [kg.name(n) for n in rules]
+    _not_mine(sel, utterance, next(iter(told & {t for n in rules for t in kg.targets(n, '적용 대상')})))
+
+
+_BACK_TO = re.compile(r'(?<![가-힣])(?:그\s*중|이\s*중|거기|그\s*(?:과목|세|셋|두|둘|거|것|건|게)|이\s*(?:거|건))(?!의|\s*(?:(?:이랑|랑|와|과|하고|은|는|ㄴ)?\s*)?(?:그렇고|그렇다|됐고|됐어|되었고|아니고|별개|상관없이|치우고|넘어가|나중에(?!\s*(?:들어도|들을\s*수|들으면|듣는|이수해도|이수할\s*수|수강해도|수강할\s*수|신청해도|해도))|알겠|알았|이해|(?:말고|빼고)(?!\s*(?:다른|딴|또|나머지|더|그\s*외|없|뭐|뭘|무엇|무슨|어떤))))')   # [12-25 F338] '그건 그렇고 졸업하려면 …'
+_OLD_HEAD = re.compile(r'^\s*(?:20)?\d{2}\s*학번(?:인|으로)?\s*(?:컴퓨터공학과\s*)?(?:단일전공\s*)?(?:복학생|재학생|학부생|학생)?\s*(?:이|가|은|는|의|에게|인)?\s*(?:(?:복학한|재학\s*중인|입학한|해당하는)\s*)?(?:경우|때|기준(?:으로|에서)?|입장에서)?(?:에)?\s*,?\s*')
+
+
+_APPLY_ASKED = re.compile(r'적용(?!\s*(?:받으면|되면|하면|받는다면|된다면|받을\s*경우|될\s*경우|시\s))(?:(?!몇|얼마|뭐|무엇|어떤|무슨|언제)[^?.!\n]){0,24}?(?:\?|나요|까요?(?![가-힣])|는지|인가요?|건가요?|냐(?![가-힣])|니(?![가-힣])|죠(?![가-힣])|[받되하]나(?![가-힣]))')
+
+
+_SWITCH_ASKED = re.compile(r'(?:교육\s*과정|커리(?:큘럼)?|요건|기준|학번|년도?|\d\s*(?:꺼|껄|거|걸))\S{0,3}\s*(?:(?:으로|로|를|을)\s*)?(?:(?:그냥|걍|바로|나도|저도)\s*)?(?:바꿀|바꾸는|바꿔|바뀌|갈아\s*[타탈]|따라\s*(?:가|갈)|따르|선택할|고를|옮[겨길]|졸업(?:해|하|할)|가도|가면\s*되|맞추|이야|이에요|예요|인가|인\s*거|맞)(?!면(?!\s*(?:되|돼|안)))(?:(?!몇|얼마|뭐|무엇|어떤|무슨|언제)[^?.!\n]){0,16}(?:\?|나요|까요?(?![가-힣])|는지|냐(?![가-힣])|니(?![가-힣])|죠(?![가-힣]))')   # [12-26 F382] '24학번인데 2026 교육과정으로 바꿀 수 있어?'
+
+
+_APPLIED = re.compile(r'(?:바꿨|바뀌었|바꿈|바꾼|변경했|변경됐|변경되었|전환했|전환됐|전환되었|옮겼|갈아탔|따르기로|따르고\s*있|재입학|적용\s*(?:받았|받고\s*있|받는\s*(?:중|상태|학생)|받아(?:요|서|\s*$)|받기로|돼\s*있|되어\s*있|됐|되었|된\s*상태|중))')
+
+
+def _asked_switch(text, quote):
+    """[12-26 F445] '24학번인데 2026 교육과정으로 변경할 수 있나요?'·'넘어갈 수 있어?'·'졸업 가능?' — 그 교육과정을 따를 수 있는지를 예·아니오로 물은 말(값이나 과목을 물은 말이 아님). 이미 바꿨다·적용받는다고 말한 것은 아님."""
+    s = next((x for x in re.split(r'(?<=[?!.\n])', str(text or '')) if _norm(quote) in _norm(x)), str(text or '')).strip()
+    if re.search(r'몇|얼마|얼만|뭐|뭘|무엇|어떤|무슨|언제|어디|어떻|교양|전공|학점|과목|수업|강의|논문|영역|이수|알려|말해|보여|설명|답(?:해|변)|계산|비교', s) or _APPLIED.search(s): return False      # [rev27 A18] '2026 교육과정 기준으로 알려줄 수 있어?'
+    return bool(re.search(r'\?|나요|까요?(?![가-힣])|는지|(?:냐|니|죠)(?![가-힣])|(?:수\s*있어|수\s*있나|가능(?:해|한가|할까|함|한지)?|되나|돼|싶은데|싶어)\S{0,2}\s*$', s))
+
+
+def _carried_year(kg, sel, utterance, said):
+    """[12-26 F382] 적용연도 칸의 자료 연도가 앞 턴의 '그 교육과정이 나에게 적용되나'라는 질문에서 이어 온 것인가 — 학생이 적용받는다고 말한 것이 아니므로 이번 질문의 조건이 아니다.
+    '재입학하면요?'처럼 조건만 바꿔 같은 것을 다시 묻는 말과, 이번 글이 그 연도를 말한 질문은 그대로 둔다."""
+    slots, year = sel.get('slots') or {}, kg.curriculum['연도']; span = bounds(slots.get('admission_year')); now = str(utterance or '')
+    if slots.get('curriculum_year') != year or span is None or span[0] != span[1] or span[0] >= year: return None
+    quote = str((((sel.get('slot_quotes') or {}).get('curriculum_year') or [{}])[0] or {}).get('quote') or '')
+    if not quote or _norm(quote) in _norm(now) or re.search(r'(?<!\d)(?:%d|%02d)(?!\d)' % (year, year % 100), now) or re.search(r'면\s*(?:은|는)?\s*(?:요|여|용|은요)?\s*[?.!~]*\s*$', now): return None
+    if re.search(r'(?:그|해당|바뀐|새)\s*(?:교육\s*과정|기준)|(?<![가-힣])거기|(?<![가-힣])그쪽', now): return None      # [rev27 A18] '그 교육과정은 교양 몇 학점이야?'
+    asked = next((str(t) for t in reversed(said or []) if _norm(quote) in _norm(str(t))), '')
+    if not (_APPLY_ASKED.search(asked) or _SWITCH_ASKED.search(asked) or _asked_switch(asked, quote)) or not any((kg.nodes.get(n) or {}).get('kind') in ('요건', '경과조치 항목') for n in sel.get('nodes') or []): return None
+    return quote
+
+
+def _carried_basis(kg, sel, utterance, said):
+    """[12-26 F504] '24학번인데 2026 교육과정 기준으로 알려줄 수 있어? → 교양은?' — 앞 질문에서 말한 자료 연도 기준을 이어서 묻는 요건. 내 학번에 적용되는 연도를 함께 적어, 물은 기준의 값 옆에 내 값도 말할 수 있게 한다."""
+    slots, year = sel.get('slots') or {}, kg.curriculum['연도']; span = bounds(slots.get('admission_year')); quote = str((((sel.get('slot_quotes') or {}).get('curriculum_year') or [{}])[0] or {}).get('quote') or '')
+    if slots.get('curriculum_year') != year or span is None or span[0] != span[1] or span[0] >= year or not quote or _norm(quote) in _norm(str(utterance or '')) or not any(_norm(quote) in _norm(str(t)) for t in said or []): return
+    if not any((kg.nodes.get(n) or {}).get('kind') == '요건' for n in sel.get('nodes') or []) or any(_APPLIED.search(str(t)) or re.search(r'(?:으로|로|을|를)\s*(?:하|따르|들으|이수하)(?:래|라고|라던데|라는데)', str(t)) for t in said or [] if _norm(quote) in _norm(str(t))): return      # 그 교육과정을 적용받는다고 말한 학생
+    own = _copy.deepcopy(sel); own['slots'].pop('curriculum_year', None); (own.get('slot_quotes') or {}).pop('curriculum_year', None)
+    mine = next((c.get('값') for c in resolve(kg, own, utterance, said) if c.get('확정한 것') == '입학연도 기준 교육과정 적용연도'), None)
+    if type(mine) is int and mine != year: sel['confirm_skipped'] = {'이유': '앞 질문에서 말한 자료 연도 교육과정 기준을 이어서 물음', '인용한 말': quote, '본인 적용연도': mine, '이어 온 기준': True}
+
+
+# [12-27 F576] 띄어쓰기를 뺀 글에서, 자료 연도 교육과정을 말한 바로 뒤가 그 교육과정으로 옮기거나 셈해 달라는 말인가
+_MOVED_TO = re.compile(r'^(?:표|안)?(?:(?:으로|로|을|를|에|에다)?(?:나도|저도|난|전)?(?:바꾸|바꿀|바꿔|바꿨|전환|변경|갈아[타탈탄]|넘어[가갈]|옮[기길겨]|맞추|맞춰|맞출)|(?:을|를)?따르|따라가)|적용(?:받으면|받는다면|받았을|받을(?:경우|때)|되면|된다면|될(?:경우|때)|하면|한다면|했을|시(?![가-힣]))')
+_BY_THAT = re.compile(r'기준(?!표)|(?:으로|로)(?:만)?(?:하면|하려|한다|할(?:경우|때)|보면|봤을|볼때|계산|따지|따져|치면|친다|쳐|셈|졸업|판정|들으면)|비교|대비(?![가-힣])|^(?:이|이라)?면'
+                      r'|(?:하|치|가|되|받|추|르|타)으?면|려면|려는|다면|라면(?!서)|쪽으로|둘다|각각|맞추|맞춰|차이|^에서(?:는|도)?')
+# 표의 값을 옮긴 말 / 이미 그 교육과정이라는 말
+_HEARD = re.compile(r'던데|라는데|다는데|더라|라네|네(?![가-힣])|래(?![가-힣])|(?:라|다)고\s*(?:하|해|되|돼|나|적|써|쓰|들|있|공지)|(?:라|다)(?:면서|며)|나와|나온|나오|적혀|적힌|써\s*있|쓰여|써진|보니|봤|따르면|돼\s*있|되어\s*있')
+_IS_MINE = re.compile(r'^(?:이|이라)?(?:래|라고|라던데|라는데|라서|야|에요|예요|인데|거든|니까|대상|생(?!이래)|새내기)')
+_REENTER = re.compile(r'다시\s*입학|재입학|자퇴|새로\s*(?:입학|들어)|옮겼|옮긴|바꿨|승인|허가')
+
+
+def _seen_table(kg, sel, utterance, said):
+    """[12-27 F576] '(24학번) 26 교육과정표엔 교양 34라던데 난 28밖에 안 들었거든 그럼 6학점 더?'에 28을 34와 견주어 부족하다고 셈함 — 학생이 표에서 본 자료 연도를 말했을 뿐,
+    그 교육과정으로 셈해 달라고 하지 않았으면 말한 학점은 그 학번에 적용되는 값과 견준다(담당자 20~25·274~275줄). 뺄 칸의 인용을 돌려준다.
+    '적용받으면'·'바꾸면'·'2026 기준으로'처럼 그 교육과정으로 셈해 달라는 말과 이미 적용받는다고 말한 학생, 재입학, 남의 이야기는 그대로 둔다('기준으로 교양 34던데'처럼 그 표의 값을 함께 옮긴 말은 인용). 표의 값을 함께 말했을 때만."""
+    from .general_fix import _PEOPLE
+    slots, year = sel.get('slots') or {}, kg.curriculum['연도']; span = bounds(slots.get('admission_year')); now = str(utterance or '')
+    quote = _norm((((sel.get('slot_quotes') or {}).get('curriculum_year') or [{}])[0] or {}).get('quote') or '')
+    if slots.get('curriculum_year') != year or span is None or span[0] != span[1] or span[0] >= year or not quote: return None
+    told = [o for o in sel.get('credit_observations') or [] if o.get('requirement') in kg.nodes and re.search(r'(?<![\d.])%s(?![\d.])' % re.escape(str(o.get('amount'))), now)]   # 이번 질문에 말한 실적만
+    turns = [str(t) for t in [now] + list(reversed(said or [])) if quote in _norm(str(t))]
+    if not told or not turns or any(_APPLIED.search(t) or re.search(r'(?:으로|로|을|를)\s*(?:하|따르|들으|이수하)(?:래|라고|라던데|라는데)', t) for t in turns): return None
+    line = next((s for s in re.split(r'[.?!\n]', turns[0]) if quote in _norm(s)), turns[0]); tail = _norm(line).split(quote, 1)[1]
+    if _IS_MINE.search(tail) or _REENTER.search(' '.join(turns)): return None
+    other = r'(?:%s|룸메|[남여]친|걘|애가|새내기)' % _PEOPLE.pattern
+    if re.search(other, now) and not re.search(r'\d\s*학번(?:인|의)?\s*' + other, now) \
+            and not any(re.search(r'(?<![가-힣])(?:난|나는?|나도|내가|저는?|저도|제가|전)\s*[^.,?!]{0,14}(?<!\d)%s(?!\d)' % re.escape(str(o['amount'])), now) for o in told): return None      # 남의 이야기에 내 학번이 남은 것('24학번 친구가 …'는 그 친구의 학번, '난 28'은 내 실적)
+    asks = {o['requirement'] for o in told}; shown = any(x.get('성격') == '기준 확인' and x.get('요건') in asks for x in sel.get('number_links') or []) \
+        or any(str(v) != str(o['amount']) and re.search(r'(?<![\d.])%s(?![\d.])' % v, tail) for o in told for v in [kg.nodes[o['requirement']]['attrs'].get('value')] if type(v) is int)
+    return quote if shown and not _MOVED_TO.search(tail) and not (_BY_THAT.search(tail) and not _HEARD.search(line)) else None
+
+
 def resolve(kg, sel, utterance, said=None):
+    in_scope_type(kg, sel, utterance, said)
     slots = sel.setdefault('slots', {})
     confirmed = []
+    seen = _seen_table(kg, sel, utterance, said) if sel.get('route') in ROUTES else None   # [12-27 F576]
+    if seen:
+        bare = str(utterance or '')
+        for q, _toks in list(mentions(bare, 'curriculum_year')): bare = bare.replace(q, ' ')
+        own = _copy.deepcopy(sel); own['slots'].pop('curriculum_year', None); (own.get('slot_quotes') or {}).pop('curriculum_year', None)
+        from .expand import either_year
+        mine = any(c.get('확정한 것') == '입학연도 기준 교육과정 적용연도' for c in resolve(kg, own, bare, said))
+        if mine or either_year(kg, own.get('confirm_exception_span'), bounds(own['slots'].get('admission_year'))):      # 02~07학번: 적용연도는 정하지 않지만 어느 쪽이든 걸리는 경과조치가 같음(F515)
+            sel['표에서 본 연도 뺌'] = {'값': slots.pop('curriculum_year'), '인용': seen}; (sel.get('slot_quotes') or {}).pop('curriculum_year', None)
+            return resolve(kg, sel, bare, said)
+    carried = _carried_year(kg, sel, utterance, said) if sel.get('route') in ROUTES else None
+    if carried:
+        own = _copy.deepcopy(sel); own['slots'].pop('curriculum_year', None); (own.get('slot_quotes') or {}).pop('curriculum_year', None)
+        if any(c.get('확정한 것') == '입학연도 기준 교육과정 적용연도' for c in resolve(kg, own, utterance, said)):
+            sel['앞 질문이 물은 적용연도 뺌'] = {'값': slots.pop('curriculum_year'), '인용': carried}; (sel.get('slot_quotes') or {}).pop('curriculum_year', None)
     if sel.get('route') not in ROUTES or slots.get('curriculum_year') is not None:
+        if sel.get('route') in ROUTES and not carried: _carried_basis(kg, sel, utterance, said)
         return confirmed
     span = bounds(slots.get('admission_year'))
     if span is None or span[0] != span[1]:
@@ -152,10 +266,48 @@ def resolve(kg, sel, utterance, said=None):
     # 앞 턴의 학번으로 적용연도를 정해 물은 2026 항목을 '대조용·적용 안 됨'으로 내리지 않는다(고르기가 연도 칸을 비운 턴에도 같은 규칙).
     source_year = kg.curriculum['연도']
     asked = [q for q, toks in mentions(str(utterance or ''), 'curriculum_year')
-             if toks and all(int(x if len(x) == 4 else '20' + x) == source_year for x in toks)]
+             if toks and all(int(x if len(x) == 4 else '20' + x) == source_year for x in toks)] or [y['말'] for y in sel.get('연도로 되돌린 숫자') or [] if y['교육과정'] == source_year]      # [12-27 F563]
+    if not asked and not _re.search(r'(?<![가-힣])(?:나|내|난|저|제|전)(?:는|가|도|한테)?(?![가-힣])|비교|대충|남은|남았|남아|부족|모자|채웠|채운|들었|들은|이수했|이수한|\d\s*(?:학점|과목)|기준\S{0,2}\s*\d|(?:보면|봐|치면|따지면|판정)', str(utterance or '')) and _re.search(r'교양|전공|졸업\s*학점|전필|전선|잔여', str(utterance or '')) and _re.search(r'몇|얼마|뭐|무엇|어떤|알려', str(utterance or '')):   # [12-25 F343] '(나 19학번이야) 2026년 기준으로 교양 몇 학점이야?'에 내 학번의 값으로 답함 — 이 질문만 자료 연도 기준, 내 학번은 그대로
+        m = _re.search(r'(?<!\d)(?:%d|%02d)\s*(?:학년도|년도|년|학번)?\s*기준(?!\s*학점)' % (source_year, source_year % 100), str(utterance or ''))
+        if m and not any(int(x) % 100 != source_year % 100 for x in _re.findall(r'(?<!\d)(?:20)?(\d\d)\s*학번', str(utterance or ''))): asked = [m.group(0)]   # [12-25 F352] '19학번인데 2026년 기준으로 전공 몇 학점 들어야 돼?'는 내 학번을 함께 말한 질문
     if asked:
         slots['curriculum_year'] = source_year
         sel['confirm_skipped'] = {'이유': '질문이 자료 연도 교육과정을 직접 물음', '사용자 원문': asked[0]}
+        bare = str(utterance or '')
+        for a in asked: bare = bare.replace(a, ' ')
+        if span[0] != source_year and bare != str(utterance or ''):   # [12-25 F348] 내 학번에 적용되는 연도 — 물은 값(자료 연도) 옆에 내 값도 말할 수 있게
+            own = _copy.deepcopy(sel); own['slots'].pop('curriculum_year', None); own.pop('confirm_skipped', None); own.pop('연도로 되돌린 숫자', None)
+            mine = next((c.get('값') for c in resolve(kg, own, bare, said) if c.get('확정한 것') == '입학연도 기준 교육과정 적용연도'), None)
+            if type(mine) is int and mine != source_year: sel['confirm_skipped']['본인 적용연도'] = mine
+        return confirmed
+    # [12-25] 질문 풀이가 자료 연도 학번(2026학번)만을 대상으로 적었고 앞 턴에서 이어 온 내 학번은 풀이에도 이번 글에도 없으면('그럼 단전 새내기는 …') 이 질문의 대상은 내가 아니다
+    quote = ((sel.get('slot_quotes') or {}).get('admission_year') or [{}])[0].get('quote') or ''
+    meant = {int(t if len(t) == 4 else '20' + t) for _q, toks in mentions(str(sel.get('question_resolved') or ''), 'admission_year') for t in toks}
+    fresh = lambda t: bool(_re.search(r'(?:새내기|신입생)(?!\s*(?:때|시절|적에|이었을|일\s*때))', str(t or '')))   # [12-25 F338]
+    of_me = bool(_re.search(r'본인|자신', str(sel.get('question_resolved') or '')) or _re.search(r'(?<![가-힣])(?:나는|내가|나도|저는|제가|저도|난)(?![가-힣])|(?:^|[.,!?~…]\s*|(?<![가-힣])(?:근데|그런데|그럼|그러면|그리고|아|음)\s+)전(?=\s)', str(utterance or ''))) and not _re.search(r'(?:친구|선배|후배|동기|동생|지인|학우|조카|사촌)\S{0,2}\s*(?:대신|부탁|꺼|거|일로)', str(utterance or ''))   # [12-25 F345] '개강 전 새내기가 들을 …'·'제가 신입생 동생 대신 물어보는데 …'
+    if quote and sel.get('앞 질문이 다룬 새 학번') == source_year and span[0] != source_year and meant <= {span[0]} and _BACK_TO.search(str(utterance or '')) and '졸업' not in str(utterance or '') and not _re.search(r'학번|(?<!\d)\d{2,4}\s*년|(?<![가-힣])(?:나|내|난|저|제|전|저희|우리|본인)(?![가-힣])|(?<![가-힣])(?:나는|내가|나도|저는|제가|저도|나한테|저한테)', str(utterance or '')):
+        read = str(sel.get('question_resolved') or ''); rest = _OLD_HEAD.sub('', read, count=1)   # [12-25 F325] '(그럼 새내기의 권장 교양은 …) 그중 공업수학 권장 시점은?'을 고르기가 앞의 내 학번(2011)으로 되돌려 읽음
+        still = any(int(t if len(t) == 4 else '20' + t) == span[0] for _q, toks in mentions(rest, 'admission_year') for t in toks)
+        sel['question_resolved'] = '%s — 앞 질문이 다룬 %d학번 신입생 기준으로 묻는다' % (str(utterance).strip(), source_year) if still or not rest.strip() else '%d학번 신입생 기준으로 %s' % (source_year, rest.strip())
+        slots.pop('admission_year', None); sel.pop('active_student_condition', None); slots['student_type'] = kg.by_role('current_students')
+        sel['confirm_skipped'] = {'이유': '앞 질문이 다룬 %d학번 학생을 이어 묻는 말 — 내 학번은 쓰지 않음' % source_year, '뺀 칸': {'입학연도': span[0], '인용': quote}, '대상 연도': source_year, '사용자 원문': '신입생'}
+        return confirmed
+    if quote and _norm(quote) not in _norm(utterance) and span[0] != source_year and meant == {span[0]} and _re.search(r'(?:새내기|신입생)(?:들)?(?:의|은|는|이|가)?\s*(?:학과\s*)?(?:권장|추천|필수|교양|전공|졸업|기준)', str(utterance or '')) \
+            and not _re.search(r'(?:안|못)\s*(?:들|이수|했|한)|면제|빠뜨|빠트|놓[치쳤친]|지금이라도|아직|이제라도|들어도|들을\s*수|학번|(?:새내기|신입생)\s*(?:때|시절)|(?<![가-힣])(?:나|내|난|저|제|전)(?:는|가|도)?(?![가-힣])', str(utterance or '')):   # [12-25 F343] '(19학번인데 …) 그럼 새내기 권장 교양은 뭐야?'를 '19학번 학생이 새내기 때'로 읽어 근거가 없다고 답함
+        sel['question_resolved'] = '%d학번 신입생 기준으로 묻는다: %s' % (source_year, str(utterance).strip()); slots.pop('admission_year', None); sel.pop('active_student_condition', None); slots['student_type'] = kg.by_role('current_students')
+        sel['confirm_skipped'] = {'이유': '질문의 대상이 %d학번 신입생 — 앞 턴에서 이어 온 내 학번은 쓰지 않음' % source_year, '뺀 칸': {'입학연도': span[0], '인용': quote}, '대상 연도': source_year, '사용자 원문': '신입생'}
+        return confirmed
+    if quote and _norm(quote) not in _norm(utterance) and span[0] != source_year and (meant == {source_year} or not meant and not of_me and (fresh(utterance) or sel.get('앞 질문이 다룬 새 학번') == source_year) and fresh(sel.get('question_resolved'))):   # [12-25 F318] '그럼 단전 새내기의 권장 교양은 …'
+        slots.pop('admission_year', None); sel.pop('active_student_condition', None); slots['student_type'] = kg.by_role('current_students')
+        told = _re.search(r'(?:단전|단일전공|컴공|이번)?\s*(?:새내기|신입생)|(?:20)?%02d\s*학번' % (source_year % 100), str(utterance or ''))
+        sel['confirm_skipped'] = {'이유': '질문 풀이의 대상이 %d학번 학생 — 앞 턴에서 이어 온 내 학번은 쓰지 않음' % source_year, '뺀 칸': {'입학연도': span[0], '인용': quote}, '대상 연도': source_year, '사용자 원문': told.group(0).strip() if told else ''}
+        return confirmed
+    # [12-25 F318] 풀이의 대상이 다른 사람('2028년에 3학년으로 편입한 친구에게 …')인데 고르기가 그 사람의 기록을 빠뜨려 앞 턴의 내 학번으로 확정하던 것
+    read = str(sel.get('question_resolved') or '')
+    if quote and _norm(quote) not in _norm(utterance) and not _re.search(r'본인|자신|(?<![가-힣])(?:나|내|저|제)(?![가-힣])', read) and not _re.search(r'(?<!\d)(?:%d|%02d)(?!\d)' % (span[0], span[0] % 100), read) \
+            and _re.search(r'(?:친구|선배|후배|동기|동생|지인|학우)\S{0,2}(?:에게|한테)(?!서|\s*(?:들|듣|물|배운|배웠|전해|확인)|[^.?!]{0,40}?(?:라고|다고|냐고|다는|라는|고)\s*(?:들었|들은|듣|하던|했|그러|말하|말했|알려|전해))|(?:편입|재입학|전과|입학|복학)(?:한|하는|할)\s*(?:친구|선배|후배|동기|동생|지인|학우)', read):
+        slots.pop('admission_year', None); sel.pop('active_student_condition', None); slots.pop('student_type', None)
+        sel['confirm_skipped'] = {'이유': '질문 풀이의 대상이 다른 사람 — 앞 턴에서 이어 온 내 학번은 쓰지 않음', '뺀 칸': {'입학연도': span[0], '인용': quote}}
         return confirmed
     # [cons_20261203h7 R] P195를 넓힘: 이번 질문 대상과 일치한다고 표시된 다른 사람의 기록(앞 턴에 나왔어도)이 있고 그 사람의 입학연도가 이 칸과 같다고
     # 확인되지 않으면 확정하지 않고, 칸의 인용이 이번 글에 없으면(앞 턴 본인 값) 칸에서 뺀다. 유형 막기(편입·전과 등)보다 먼저 — 막기 갈래는 칸을 그대로 둬서
@@ -173,7 +325,8 @@ def resolve(kg, sel, utterance, said=None):
         return confirmed
     blocked = [n for n in kg.concepts if n['kind'] == '학생 유형' and n['name'] in _NOT_ADMISSION_NAMES]
     words = {w for n in blocked for w in [n['name'], n['name'][:-1]] + list(n.get('attrs', {}).get('aliases') or []) if w}
-    active = [r for r in sel.get('student_condition_records') or [] if r.get('이번 질문 대상과 조건이 일치')]
+    denied = (sel.get('student_type_negated') or {}).get('뺀 유형')   # [12-25] '전과는 안 했고'를 고르기가 전과생 기록으로 적은 것(학생 유형 칸에서는 이미 뺌)
+    active = [r for r in sel.get('student_condition_records') or [] if r.get('이번 질문 대상과 조건이 일치') and not (denied and r.get('학생 유형') == denied)]
     texts = [_norm(t) for t in _own_turns(sel, said, utterance)]   # [cons_20261204h15 O] 다른 사람을 말한 턴은 본인 유형 판단에서 뺌
     if (slots.get('student_type') in {n['id'] for n in blocked} or any(r.get('학생 유형') in _NOT_ADMISSION_NAMES for r in active)
             or any(_affirmed(_norm(w), t, words) for w in words for t in texts)):   # [cons_20261203h5 P194] 부정된 언급은 빼고
@@ -279,6 +432,9 @@ def transfer_curriculum(kg, sel, utterance, said=None):
                     '근거': _kinds(c.get('근거') or []), '근거 주장': c['id'], '근거 위치': [list(x) for x in c.get('근거') or []]})
         break
     if out:
+        if not (sel.get('nodes') or sel.get('courses') or sel.get('cypher')):   # [12-25] 고른 것이 없으면 그 학생 유형에 적용되는 규정을 근거로
+            sel['nodes'] = sel['transfer_rules'] = [n['id'] for n in kg.concepts if n['kind'] == '규정' and kg.applies(n['id']) and said_types & set(kg.targets(n['id'], '적용 대상'))]
+            if len(said_types) == 1: _not_mine(sel, utterance, next(iter(said_types)))
         sel['confirmed_transfer'] = out
         m7_fixes.mark(sel, 'P65')
     return out
@@ -368,6 +524,8 @@ class _Index:
             for nm in (n['name'], n['attrs'].get('name_printed')):
                 if nm: self.key.setdefault(_key(nm), set()).add(code)
             if n['attrs'].get('english'): self.eng.setdefault(_key(n['attrs']['english']), set()).add(code)
+        self.plain = ' '.join(str(x) for n in kg.nodes.values() if n.get('kind') != '과목' for x in (n.get('name'), n.get('attrs')))   # [12-26 F426] 과목 밖의 원문 글
+        self.words = {_key(w) for w in _re.findall(r'[가-힣]+', self.plain)}
         for form, pairs in abbreviations().items():   # 별칭 파일의 (학수번호, 과목명)이 그래프와 같을 때만
             codes = [c for c, nm in pairs if c in kg.courses and kg.courses[c]['name'] == nm]
             if codes: self.alias.setdefault(_key(form), set()).update(codes)
@@ -387,6 +545,7 @@ class _Index:
             if codes: self.members[n['id']] = codes
         # [S1c P53] 과목의 분류 칸 값(편성 학기 '이룸' 등) → 그 값을 가진 과목. 이름·번호 칸(학수번호·과목명·영문명·표기 메모)과
         # 숫자만인 값('1,2')은 빼고, 값마다 과목 목록을 둔다(값과 칸 이름은 그래프에서만)
+        self.departments = {_key(p) for n in kg.courses.values() for v in [n['attrs'].get('related_department')] if isinstance(v, str) for p in [v, *_re.split(r'[,·/\s]+', v)] if len(_key(p)) >= 2}   # [12-24 P55]
         self.values = {}
         for code, n in kg.courses.items():
             for col, v in n['attrs'].items():
@@ -399,6 +558,7 @@ class _Index:
         for key, n in kg.courses.items(): self.printed.setdefault(str(n['attrs']['code']).upper(), []).append(key)
         self.codes = sorted(kg.courses)
         self.course_keys = [(c, _key(kg.courses[c]['name'])) for c in self.codes]
+        self.near = {c for c, n in kg.courses.items() if n['attrs'].get('part') == '전공' or n['attrs'].get('classification') == '기초교양' or n['attrs'].get('related_department') and '컴퓨터공' in str(n['attrs']['related_department'])}   # [F444] 두 글자로 줄여 부를 만한 과목 — '한도'를 균형교양 '한반도의평화와통일'로 잇던 것
         self.course_flat = [(c, _flat(kg.courses[c]['name'])) for c in self.codes]
 
 
@@ -416,6 +576,64 @@ def _one_hangul_apart(a, b):
     if not a or not b or len(a) != len(b) or len(a) < 5 or a == b: return False
     diff = [(x, y) for x, y in zip(a, b) if x != y]
     return len(diff) == 1 and all('\uac00' <= ch <= '\ud7a3' for ch in diff[0])
+
+
+_SAME_SENSE = (('의과와및', '', ''), ('개원이총', '', '론'), ('학업', '공', ''), ('습험', '실', ''))      # 과목 이름에서 뜻이 같은 한 글자: (서로 바꿔 쓰는 글자들, 바로 앞, 바로 뒤)
+
+
+def _sounds(a, b):
+    """[12-26 F425] 한 글자만 다른 두 이름의 그 글자가 낱자를 하나라도 나누면 참. '중국어회화'를 '한국어회화'로, '경영학원론'을 '경제학원론'으로 잇던 것 — 오타·표기 차이(터·타, 팅·틸)는 낱자를 나누지만 다른 말은 나누지 않는다. 후보가 하나인지는 이 조건을 보기 전에 센다."""
+    p, q = _key(a), _key(b); i = next(j for j, (u, v) in enumerate(zip(p, q)) if u != v); x, y = p[i], q[i]
+    if any(x in same and y in same and (not left or p[i - 1:i] == left) and (not right or p[i + 1:i + 2] == right) and (left or right or 0 < i < len(p) - 1) for same, left, right in _SAME_SENSE): return True      # [12-26 rev27 A14] '공학수학1'(공업수학1)·'대학생활과설계'(대학생활의설계)
+    return bool(_jamo(x) & _jamo(y))
+
+
+def _jamo(ch):
+    n = ord(ch) - 0xac00; first, mid, last = n // 588, n % 588 // 28, n % 28
+    return {'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[first], 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'[mid], ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ'[last]} - {' '}
+
+
+VAGUE = _re.compile(r'\s*(?:머시기|뭐시기|머시깽이|뭐시깽이|거시기|어쩌고(?:\s*저쩌고)?|어쩌구(?:\s*저쩌구)?|뭐더라|뭐였더라|뭐였지|어쩌구|블라블라)\S{0,2}$')
+
+
+def _pieces(k, name):
+    """k가 name의 이어진 토막들을 앞에서부터 차례로 붙인 꼴이면 토막 수(첫 토막은 이름의 맨 앞, 토막 사이는 한 글자 이상 떨어짐), 아니면 None."""
+    if len(k) < 2 or len(k) >= len(name) or name[0] != k[0]: return None
+    memo = {}
+    def go(i, j):
+        if i == len(k): return 0
+        if (i, j) in memo: return memo[(i, j)]
+        best = None
+        for s in ([0] if not i else range(j, len(name))):
+            n = 0
+            while i + n < len(k) and s + n < len(name) and name[s + n] == k[i + n]:
+                n += 1; t = go(i + n, s + n + 1)
+                if t is not None and (best is None or t + 1 < best): best = t + 1
+        memo[(i, j)] = best
+        return best
+    return go(0, 0)
+
+
+_SIDE = _re.compile(r'\s*(?:쪽|영역|분야|파트)$')
+
+
+def area_side(kg, f):
+    """[12-26 F423] '자연과학 쪽'·'인문예술쪽'을 이름이 한 글자 다른 과목(자연과학과노벨상수상자들)으로 잇던 것 — '쪽·영역'을 뗀 말이 영역 하나의 이름이거나 그 앞부분이면 그 영역. 그 영역의 항목 ID 또는 None."""
+    stem = _key(_SIDE.sub('', str(f or '')))
+    if len(stem) < 2 or stem == _key(f): return None
+    areas = {i: n['name'] for i, n in kg.nodes.items() if n['kind'] == '영역'}
+    hit = [i for i, a in areas.items() if _key(a) == stem] or [i for i, a in areas.items() for w in [_key(a.split()[0])] if w.startswith(stem) and w != stem]   # '졸업'(졸업 잔여학점의 첫 낱말 전체)은 앞부분으로 보지 않음
+    return hit[0] if len(hit) == 1 else None
+
+
+def shortened(ix, k):
+    """[12-26 F411] 줄인 이름 → 학수번호 목록. 토막 수가 가장 적은 과목이 하나(또는 번호만 다른 한 묶음)일 때만. 학과 이름을 줄인 말('컴공')은 과목으로 읽지 않고, 두 글자는 짧은 이름의 과목이 하나로 정해질 때만."""
+    if not _re.fullmatch(r'[가-힣A-Za-z0-9]{2,12}', k or '') or not _re.search(r'[가-힣]', k) or any(_pieces(k, d) for d in ix.departments): return []
+    if _re.search(r'(?:과|학부|대학|단과대|계열|학번|전공|교양)$', k): return []   # [12-26 F444] '소프트웨어학과'·'컴과'·'비교과' — 학과·구분을 부르는 말은 과목 이름을 줄인 말이 아님
+    hit = {c: (n, ck) for c, ck in ix.course_keys for n in [_pieces(k, ck)] if n}
+    if len(k) == 2: hit = {} if k in ix.plain or any(len(v[1]) > 10 or c not in ix.near for c, v in hit.items()) else hit   # [F426] '이수'·'유학'처럼 원문에 쓰인 낱말은 줄인 과목 이름이 아님
+    else: low = min((v[0] for v in hit.values()), default=0); hit = {c: v for c, v in hit.items() if v[0] == low}
+    return sorted(hit) if hit and len({_re.sub(r'[0-9]+$', '', v[1]) for v in hit.values()}) == 1 else []
 
 
 def resolve_name(kg, text):
@@ -436,6 +654,9 @@ def resolve_name(kg, text):
     for f in forms:
         k = _key(f)
         if k and k in ix.alias: return out('과목', sorted(ix.alias[k]), '별칭')
+    for f in forms:   # [12-26 F423]
+        a = area_side(kg, f)
+        if a: return out('항목', [a], '영역 이름')
     # [cons_20261202h1] 한글 한 글자만 다른 과목명이 한 과목으로만 정해지면('데이터베이스개론' → 데이타베이스개론). 5자 이상, 숫자·영문 차이는 다른 대상
     for f in forms:
         near = {c for name, cs in ix.key.items() if _one_hangul_apart(f, name) for c in cs}
@@ -446,7 +667,7 @@ def resolve_name(kg, text):
             k = _key(f)
             same = sorted({c for c, ck in ix.course_keys if ck != k and _re.sub(r'[0-9]', '', ck) == k})
             if same: return out('과목', same, '숫자 뺀 과목명')
-            return out('과목', sorted(near), '한 글자 다른 과목명')
+            if any(_one_hangul_apart(f, name) and _sounds(f, name) for name, cs in ix.key.items() if near & set(cs)): return out('과목', sorted(near), '한 글자 다른 과목명')
     for f in forms:
         k = _key(f)
         if k and k in ix.rows: return out('표', ix.rows[k], '표 행')
@@ -474,12 +695,20 @@ def resolve_name(kg, text):
                 k = _key(f)
                 if k in ix.key: hit += sorted(ix.key[k]); break
         if hit: return out('과목', list(dict.fromkeys(hit)), '언급 안의 과목명')
+    if any(_key(f) in ix.departments for f in forms): return out('항목', [], '관련 학과 이름')   # [12-24 P55] 수강제한 표의 '행정' 행을 이름에 '행정'이 든 과목으로 잇던 것
+    whole = _key(forms[0]) if forms else ''
+    if len(forms) > 1 and whole.endswith('과') and (whole.endswith('학과') or whole in ix.words): forms = forms[:1]   # [12-26 F444] '비교과'·'경영학과' — 끝의 '과'는 조사가 아님('비교'·'경영학'이 든 과목으로 잇던 것)
     for f in forms:   # 과목명의 일부(캡스톤디자인 → 산학캡스톤디자인1·2)
         k = _key(f)
         if len(k) < 2: continue
         part = [c for c, ck in ix.course_keys if k in ck]
         if not part and len(k) >= 4 and k.isascii():   # 영문명의 일부(Algorithm → Algorithms)
             part = sorted({c for ek, cs in ix.eng.items() if k in ek for c in cs})
+        side = area_side(kg, f + ' 쪽') if 0 < len(part) <= PART_MAX else None   # [12-26 F423] '자연과학'·'심화' — 과목 이름의 일부이면서 영역 하나의 이름 앞부분이면 영역(자연과학과노벨상수상자들·심화글쓰기로 잇던 것)
+        if side: return out('항목', [side], '영역 이름 앞부분')
+        if len(part) == 1 and not next(ck for c, ck in ix.course_keys if c == part[0]).startswith(k):   # [12-26 F424] '과학글쓰기' — 사회과학글쓰기의 가운데 글자이면서 과학기술글쓰기를 줄인 말
+            more = [c for c in shortened(ix, k) if c not in part]
+            if more: return out('과목', more + part, '줄인 과목명 또는 과목명 일부')
         if 0 < len(part) <= PART_MAX: return out('과목', part, '과목명 일부')
         if part: return out(None, part, '과목명 일부(후보 %d개 — 너무 넓어 잇지 않음)' % len(part))
     for f in forms:   # [S1c P53] 과목명 일부 + 번호('캡스톤2' → 과목명에 '캡스톤'이 있고 끝 번호가 2인 과목)
@@ -488,6 +717,18 @@ def resolve_name(kg, text):
         stem, num = m.groups()
         part = [c for c, ck in ix.course_keys if stem in ck and (_NUM_TAIL.match(ck) or [None, None, None])[2] == num]
         if 0 < len(part) <= PART_MAX: return out('과목', part, '과목명 일부 + 번호')
+    for f in forms:   # [12-24 P103]
+        k = _key(f); near = {c for c, ck in ix.course_keys for i in range(len(ck) - len(k) + 1) if len(k) >= 5 and not whole.endswith('학과') and _one_hangul_apart(k, ck[i:i + len(k)])}
+        if len(near) == 1 and any(_one_hangul_apart(k, ck[i:i + len(k)]) and _sounds(k, ck[i:i + len(k)]) for c, ck in ix.course_keys if c in near for i in range(len(ck) - len(k) + 1)): return out('과목', sorted(near), '과목명 일부(한 글자 다름)')
+    for f in forms:   # [12-26 F412] '캡스톤 머시기' — 이름 끝에 붙인 얼버무린 말을 빼고
+        bare = VAGUE.sub('', f).strip()
+        if bare != f and len(_key(bare)) >= 2:
+            r = resolve_name(kg, bare)
+            if r['종류'] and r['대상']: return dict(r, 방식=r['방식'] + '(얼버무린 말을 뺌)')
+    for f in forms:   # [12-26 F411] 여러 토막을 이어 줄인 이름('컴비전' → 컴퓨터비전, '대생설' → 대학생활의설계)
+        hit = shortened(ix, _key(f))
+        if hit: return out('과목', hit, '줄인 과목명')
+    if whole and (_re.search(r'(?:학과|학부)$', whole) or whole.endswith('과') and (whole in ix.words or _pieces(whole, _key(kg.curriculum.get('학과') or '')))): return out('항목', [], '학과를 부르는 말 또는 원문에 쓰인 낱말')      # [rev27 A19]
     return out(None, [], '찾지 못함')
 
 
@@ -549,7 +790,12 @@ def check_mentions(kg, mentions, turns, answers=()):
         elif any(k in t for k in keys for t in prev): kept.append({'언급': m, '찾은 곳': '앞 답변'})
         elif _code_and_name(kg, m, user): kept.append({'언급': m, '찾은 곳': '사용자 글'})   # [cons_20261202h2 ⑤ T6]
         elif resolve_name(kg, m)['방식'] in STRONG: kept.append({'언급': m, '찾은 곳': '고르기 해석(글에 그대로 없음)'})
-        else: dropped.append(m)
+        else:   # [12-24 P58] '공학수학(공업수학)'·'자구, 자료구조'처럼 덧붙여 적은 언급은 조각마다 본다
+            pieces = [p for p in (' '.join(x.split()) for x in _re.split(r'[(),]', m)) if len(p) >= 2 and p not in seen] if _re.search(r'[(),]', m) else []
+            got = [(p, '사용자 글' if any(_key(f) in t for f in _forms(p) if _key(f) for t in user) else '고르기 해석(글에 그대로 없음)' if resolve_name(kg, p)['방식'] in STRONG else None) for p in pieces]
+            for p, where in got:
+                if where: seen.add(p); kept.append({'언급': p, '찾은 곳': where})
+            if not any(w for _, w in got): dropped.append(m)
     return kept, dropped
 
 
@@ -586,7 +832,7 @@ def _direct_names(kg, utterance):
     return found
 
 
-def link_names(kg, sel, utterance):
+def link_names(kg, sel, utterance, own=()):
     """고르기의 언급(sel['mentions'], selection.parse가 대조함)과 질문 글의 원문 이름을 resolve_name 하나로 잇는다.
     sel에 남기는 것: courses(과목), nodes(표), linked_names(연결 기록), name_candidates(같은 이름 후보), unresolved_mentions(잇지 못한 언급)."""
     if sel.get('route') not in ROUTES: return []
@@ -597,6 +843,9 @@ def link_names(kg, sel, utterance):
     todo += [(t, '질문 글') for t in _direct_names(kg, utterance) if not any(_key(t) in d for d in done)]
     linked, candidates, unresolved, broad = [], [], [], []
     results = [resolve_name(kg, text) for text, _ in todo]
+    mine = {_key(x) for x in own}   # [12-25 P287] 이수 내역에 있는 과목명 그대로면 편성표의 한 글자 다른 과목으로 잇지 않음(경영학원론 → 경제학원론)
+    for i, ((text, _), r) in enumerate(zip(todo, results)):
+        if _key(text) in mine and (r['방식'] == '한 글자 다른 과목명' or r['종류'] is None and any(_one_hangul_apart(text, name) for name in index(kg).key)): results[i] = {'종류': '항목', '대상': [], '방식': '이수 내역의 과목명 그대로(편성표에 없음)'}
     # [s1h P57] 고르기 언급 '현장실습 4'처럼 '이름 + 띄어 쓴 숫자'가 숫자로 끝나는 과목명(현장실습4)에 이어졌는데, 질문 글에서 그 숫자 뒤에
     # 숫자·단위가 오면('현장실습 4학점') 수량으로 보고 숫자를 뗀 이름으로 다시 잇는다(f의 _quantity와 같은 규칙)
     original = str(utterance or '')
@@ -651,6 +900,8 @@ def link_names(kg, sel, utterance):
             nxt = (todo[i + 1][1], results[i + 1]) if i + 1 < len(todo) else (None, None)
             if nxt[0] and nxt[0].startswith('고르기 해석') and nxt[1]['종류'] == '과목':
                 rec['연결 방식'] = '원문 표기(바로 뒤 언급 %s로 해석됨)' % todo[i + 1][0]
+            elif any(r2.get('요건') and ''.join(str(r2.get('숫자 원문') or '').split()) == ''.join(text.split()) for r2 in sel.get('number_links') or []):
+                rec['연결 방식'] = '숫자 비교에 이미 이음'   # [12-25 P112]
             elif where != '질문 글': unresolved.append({'언급': text, '찾은 곳': where})
         linked.append(rec)
     if linked: sel['linked_names'] = linked
@@ -693,7 +944,60 @@ def complete_term_filter(sel, utterance):
     return sel['cypher_term_completed']
 
 
+def align_term(sel, utterance):
+    """[12-24 P75·P131] 질문 풀이(없으면 질문 글)의 'N학년 M학기'가 하나뿐인데 조회가 다른 학년·학기만 걸었으면 그 값으로 바꿔 조회한다(조건을 AND로만 이은 한 문장 조회만)."""
+    q = sel.get('cypher'); m = _CYPHER_ONE.match(q) if isinstance(q, str) else None
+    if not m: return None
+    pairs = list(dict.fromkeys(_PAIR.findall(str(sel.get('question_resolved') or '')))) or list(dict.fromkeys(_PAIR.findall(str(utterance or ''))))
+    if len(pairs) != 1: return None
+    (g, t), v, where = pairs[0], re.escape(m.group(1)), m.group(2)
+    grade, term = re.compile(r'(?<![0-9])([1-4])(\s+IN\s+' + v + r'\.편성학년)'), re.compile(r"'([12])학기'(\s+IN\s+" + v + r'\.편성학기)')
+    new, bare = where, _positive(where)
+    if bare != where:   # [12-25] 'N학년 M학기에만': 물은 학년을 빼고 다른 학년을 건 조회(X214 '3-2에만' → 2 IN … AND NOT (3 IN …))는 두 학년을 서로 바꾼다
+        on = {x[0] for x in grade.findall(bare)}
+        if len(on) != 1 or g in on or re.search(r'\b(?:OR|XOR)\b', bare, re.I) or g not in {x[0] for x in grade.findall(where)} or t not in [x[0] for x in term.findall(bare)]: return None
+        swap = {g: min(on), min(on): g}; new = grade.sub(lambda x: swap.get(x.group(1), x.group(1)) + x.group(2), where)
+        sel['cypher'] = q[:m.start(2)] + new + q[m.end(2):]; sel['cypher_term_aligned'] = {'원래 쿼리': q, '근거': '%s학년 %s학기' % (g, t)}
+        return sel['cypher_term_aligned']
+    if re.search(r'\b(?:OR|XOR|NOT)\b', where, re.I): return None
+    if grade.findall(where) and g not in [x[0] for x in grade.findall(where)]: new = grade.sub(lambda x: g + x.group(2), new)
+    if term.findall(where) and t not in [x[0] for x in term.findall(where)]: new = term.sub(lambda x: "'%s학기'%s" % (t, x.group(2)), new)
+    if new == where: return None
+    sel['cypher'] = q[:m.start(2)] + new + q[m.end(2):]; sel['cypher_term_aligned'] = {'원래 쿼리': q, '근거': '%s학년 %s학기' % (g, t)}
+    return sel['cypher_term_aligned']
+
+
+_KIND_NOT = re.compile(r'(?:과목|교과목)?(?:은|는|이|가|을|를|만|도)?(?:말고|빼|제외|아닌|아니|이외|외에|외의)')
+
+
+def complete_kind(kg, sel, utterance):
+    """[12-25] '전선만 남긴 다음 …'처럼 질문이 이수구분 하나를 거르는 조건으로 말했는데 조회에 그 조건이 없으면(이수구분·영역을 아예 쓰지 않은, 조건을 AND로만 이은 한 문장 조회) 더한다.
+    과목을 이름·번호로 집은 조회는 그 과목의 이수구분을 묻는 것일 수 있어 건드리지 않는다. 이수구분 이름은 그래프의 과목 값, 줄임말은 그 이름의 첫 글자들(전공선택 → 전선)."""
+    q = sel.get('cypher'); m = _CYPHER_ONE.match(q) if isinstance(q, str) else None
+    if not m or sel.get('cypher_blocked') or ';' in q or len(re.findall(r'\b(?:MATCH|WITH|UNWIND|UNION|CALL)\b', q, re.I)) != 1: return None
+    v, where = m.group(1), m.group(2)
+    names = sorted({c['attrs'].get('classification') for c in kg.courses.values()} - {None})
+    if re.search(r'\b(?:OR|XOR|NOT)\b', where, re.I) or re.search(r'이수구분|영역|학수번호|\.\s*`?(?:이름|영문명|id)\b', q) or any(n in q for n in names): return None
+    text, hit = _norm(utterance), set()
+    for n in names:
+        for w in (n, n[0] + n[2]) if re.fullmatch(r'[가-힣]{4}', n) else (n,):
+            for x in re.finditer(re.escape(w), text):
+                if _KIND_NOT.match(text[x.end():]): return None
+                hit.add(n)
+    if len(hit) != 1: return None
+    add = "%s.이수구분 = '%s'" % (v, hit.pop())
+    sel['cypher'] = q[:m.end(2)] + ' AND ' + add + q[m.end(2):]
+    sel['cypher_kind_completed'] = {'원래 쿼리': q, '더한 조건': add}
+    return sel['cypher_kind_completed']
+
+
 _LITERAL = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+
+
+def _positive(q):
+    """NOT 조건만 빈칸으로 지운 글(글자 값은 그대로 둠)."""
+    masked = _LITERAL.sub(lambda m: m.group(0)[0] + ' ' * (len(m.group(0)) - 2) + m.group(0)[-1], q)
+    return ''.join(c if a == b else ' ' for c, a, b in zip(q, masked, _without_negated(q)))
 
 
 def _without_negated(q):

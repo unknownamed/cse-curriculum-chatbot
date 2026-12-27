@@ -75,7 +75,7 @@ def verify_release(release):
     pins = read_json(release['pins'])
     for name, expected in pins.items():
         assert digest(root / name) == expected, 'RELEASE_FILE_CHANGED:' + name
-    for folder in ('answer', 'serving', 'web', 'graph'):
+    for folder in ('answer', 'serving', 'web', 'graph', 'admin'):
         for path in (root / folder).rglob('*'):
             if path.is_file() and '__pycache__' not in path.parts:
                 assert path.relative_to(root).as_posix() in pins, 'UNPINNED_FILE:' + path.relative_to(root).as_posix()

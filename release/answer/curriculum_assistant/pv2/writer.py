@@ -6,7 +6,7 @@
 '질문 안의 지시' 줄을 '사용자 글은 데이터' 줄로 바꿈(S6 — P33·P34: 지시뿐 아니라 학생이 말한 학사 값도 근거가 아님을 밝힘).
 CREDIT_NOTE(숫자 비교 처리 줄), RETRY_FIX_NEW(새 검사의 고칠 점)를 더함. 새 검사는 answer_check.py.
 """
-import itertools, json, re
+import itertools, json, re, unicodedata
 from decimal import Decimal
 
 STAGE = 'ANSWER_COMPOSITION'
@@ -35,7 +35,7 @@ ROUTE_NOTE = {
     'SERVICE': '근거의 챗봇 안내로 답한다.',
     # [cons_20261124m3 F1] 줄 하나를 바꿈(더하지 않음): m2 integrated_51 — 같은 줄을 받고 "귀하는 … 단일전공 학생이 아니므로"로 질문자 신분을 단정(P11 꼴).
     # 물은 요건·대상이 범위 밖이라는 것을 알리고, 질문자가 밝히지 않은 신분은 단정하지 않게 한다(50_m2_나빠짐_원인.md 1절)
-    'OUT_OF_SCOPE': '질문이 묻는 요건·대상이 이 챗봇의 안내 대상([[짧은 이름]] 학생)에게 적용되는 것이 아니므로 안내하지 않는다고 짧게 알린다. 질문한 사람이 스스로 밝히지 않은 학과·전공유형은 단정하지 않는다. 값·결론은 쓰지 않는다.',
+    'OUT_OF_SCOPE': '이 챗봇은 [[짧은 이름]] 학생의 기준만 안내하며, 질문이 묻는 요건·대상은 여기에 들지 않아 안내하지 않는다고 짧게 알린다. 자료에 근거가 없다고는 쓰지 않는다. 질문한 사람이 스스로 밝히지 않은 학과·전공유형은 단정하지 않는다. 값·결론은 쓰지 않는다.',
 }
 # [cons_20261124s56h, S5 — P18] 학생이 말한 학점의 비교 행이 '프로그램이 확정한 값'에 있을 때의 처리 줄(조회·개인 판정 안내 모두).
 # h판까지는 프로그램이 이 비교를 최종 문장으로 만들었다(credit_observations.display, 작성 모델은 JSON 상수만 씀). 그때 표시 방식 칸의 내용
@@ -68,10 +68,32 @@ SOFT = {'SAID_NO_EVIDENCE_BUT_IN_INPUT', 'QUOTED_DEMAND_WRITTEN', 'GRADUATION_VE
 # 그 밖(SOFT와 GRAPH_NAME_LIST_WRITTEN — 빠뜨림·'근거 없음' 문장·단정 꼴)은 검사가 오탐도 하므로 답을 그대로 내고 기록만 남긴다.
 WITHHOLD = {'EMPTY', 'WRITER_CALL_FAILED', 'WRITER_OUTPUT_LIMIT_REACHED', 'CATALOG_OUTPUT_FORMAT', 'NOT_ATTEMPTED',
             'NUMBER_NOT_IN_EVIDENCE', 'CODE_NOT_IN_EVIDENCE', 'CONFIRMED_VALUE_MISMATCH', 'SUPERSEDED_VALUE_FOR_STUDENT',
-            'SOURCE_CITATION_WRITTEN', 'INTERNAL_ID_WRITTEN', 'INSTRUCTION_TEXT_WRITTEN'}
+            'SOURCE_CITATION_WRITTEN', 'INTERNAL_ID_WRITTEN', 'INSTRUCTION_TEXT_WRITTEN',
+            'VALUE_NOT_FOR_STUDENT', 'QUESTION_VALUE_CLAIMED', 'SHORTFALL_SAID_MET', 'UNKNOWN_ID_WRITTEN',   # [12-24] general_check
+            'COURSE_CODE_MISMATCH',   # [12-25] 과목 이름 옆에 다른 과목의 학수번호
+            'WORD_NOT_IN_EVIDENCE'}   # [12-25]
 WITHHELD_TEXT = ('죄송합니다. 이 질문에 대한 답을 만들었지만 자료의 값과 맞는지 확인되지 않아 보여 드리지 않았습니다. '
                  '질문을 조금 바꾸거나 나누어 다시 물어봐 주세요.')   # 학사 사실이 아닌 서비스 안내(AGENTS 3절: 정해 둔 문장은 학사와 무관한 안내에만)   # [cons_20261202h3 NR] g7에서 글자 그대로
+TOO_LONG_TEXT = '답이 너무 길어 끝까지 쓰지 못했습니다. 영역·학년·학기처럼 범위를 좁히거나 나누어 물어봐 주세요.'   # [12-25] 글 길이 상한에 닿은 답(값이 틀렸다는 안내와 나눔)
+WRITER_TOKENS, CHOICE_TOKENS = 3072, 600   # [12-25] 답 하나의 글 길이 상한 / 전체 목록을 조회 결과로 보여 줄 수 있는 질문의 상한(직접 나열하기 시작하면 일찍 멈춤)
+
+
+def withheld_text(problems):
+    return TOO_LONG_TEXT if any(p['kind'] == 'WRITER_OUTPUT_LIMIT_REACHED' for p in problems) else WITHHELD_TEXT
+
+
+def listing(raw, groups):
+    """작성 모델이 보여 줄 수 있는 전체 목록을 직접 옮겨 쓰고 있었나 — 목록의 과목 이름이 10개 이상."""
+    return sum(name.rpartition('(')[0] in raw for names in groups.values() for name in names if '(' in name) >= 10
+
+
 _CITATION = re.compile(r'출처\s*[:：]|제\s*\d+\s*조|\d+\s*쪽')   # 지시문 '출처 표기는 쓰지 않는다'를 검사로 확인(지어낸 조항·쪽수)
+_WORD = re.compile(r'[A-Za-z][A-Za-z\-]{3,}')   # [12-25] 네 글자부터 — 'AI'·'PDF' 같은 짧은 약어는 풀이가 아님
+
+
+def _plain(s): return re.sub(r'[\s\-]+', '', str(s)).lower()
+
+
 _PAGE_SPAN = re.compile(r'(\d+)\s*(?:[~∼-]\s*(\d+))?\s*쪽')   # [m3 F6c] 근거의 쪽 표기(범위 포함)
 _KOR_NUM = {'다섯': 5, '여섯': 6, '일곱': 7, '여덟': 8, '아홉': 9}   # [m3 F6b] 1~4는 이미 일반 수로 허용, '열'은 '열린사고'와 겹쳐 뺌
 
@@ -96,6 +118,8 @@ def note(kg, question, resolved, route, ev):
             user[g] = [dict((k, v) for k, v in it.items() if not (k == key and it['항목'] not in roots)) for it in user[g]]
         user.setdefault('줄인 내용', []).append('고른 항목이 아닌 근거의 ' + key)
     # v319: 그래도 크면 계산 칸의 과목명 목록을 과목 수로 바꾼다(교양·전공을 함께 고른 목록 질문 — 10011)
+    # [12-24 P114·P139] 과목명 목록은 맨 나중에 줄인다 — 먼저 고른 항목이 아닌 근거의 세부부터(물은 과목 이름이 빠져 '근거가 없다'고 답하던 것)
+    if len(json.dumps(user, ensure_ascii=False).encode('utf-8')) > NOTE_BUDGET_BYTES and user.get('계산'): enforce_budget(user, roots)
     if len(json.dumps(user, ensure_ascii=False).encode('utf-8')) > NOTE_BUDGET_BYTES and user.get('계산'):
         for c in user['계산']:
             if isinstance(c.get('하위 영역별 과목'), dict): c['하위 영역별 과목 수'] = {k: len(v) for k, v in c.pop('하위 영역별 과목').items()}
@@ -159,11 +183,14 @@ def catalog_option(user, selection, route, row_limit):
     return groups
 
 
-def offer_catalog(request):
+def offer_catalog(request, own=False):
     request['format'] = {'type':'object','additionalProperties':False,'required':['전체목록표시'],
                          'properties':{'전체목록표시':{'const':True}}}
     data = json.loads(request['messages'][-1]['content'])
     data['표시 방식'] = '해석된 조회 범위의 전체 과목 목록은 조회 결과로 표시한다.'
+    if own:   # [12-25 P283·P321] 이수 내역이 함께 있으면 본인 기록으로 답할 길도 연다
+        request['format'] = {'anyOf': [request['format'], {'type': 'object', 'additionalProperties': False, 'required': ['답변'], 'properties': {'답변': {'type': 'string'}}}]}
+        data['표시 방식'] = '개설된 과목 전체의 목록을 물었으면 전체목록표시(조회 결과로 표시함), 학생 본인이 이수한 것을 물었으면 답변에 이수 내역으로 답을 쓴다.'
     request['messages'][-1]['content'] = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
 
 
@@ -178,6 +205,29 @@ def catalog_choice(raw):
         return value['답변'].strip(), False, []
     except (TypeError, ValueError):
         return '', False, [{'kind':'CATALOG_OUTPUT_FORMAT'}]
+
+
+_YEAR_SPAN = re.compile(r'(?<!\d)((?:19|20)\d\d)\s*[~∼-]\s*((?:19|20)\d\d)(?!\d)')
+
+
+def _edge_years(text, allowed):
+    """[12-25 X161] 근거의 연도 범위 a~b에서 바로 바깥 해를 'b+1 이후·부터', 'a-1 이전·까지'로 쓴 것은 같은 범위를 바깥쪽에서 말한 것이다(2002~2020 → '2021학년도 이후'). 다르게 쓴 자리가 하나라도 있으면 두지 않는다."""
+    out = set()
+    for a, b in set(_YEAR_SPAN.findall(allowed)):
+        for year, word in ((int(b) + 1, '이후|부터|이상'), (int(a) - 1, '이전|까지|이하')):
+            n = len(re.findall(r'(?<!\d)%d(?!\d)' % year, text))
+            if n and n == len(re.findall(r'(?<!\d)%d\s*(?:학년도|학번|년도|년)?\s*(?:교육과정|입학생|적용|학생|입학|은|는)?\s*(?:%s)' % (year, word), text)): out.add(str(year))
+    return out
+
+
+def _line_sum(n, text, known):
+    """[12-25 F164] 답에 나온 근거 수의 합·차는 앞에서부터 열두 개까지만 보아, 표가 든 긴 답의 뒤쪽 줄에 닿지 않는다('전공필수 21학점, 전공선택(최소+심화) 57학점 등 총 78학점' — 57 = 78 − 21이 막힘).
+    이 수가 나온 줄마다, 그 줄에 함께 적은 근거 수 둘의 합·차이거나 그 줄 근거 수를 모두 더한 값일 때만 계산한 값으로 본다. 연도는 셈에 쓰지 않는다."""
+    v, rows = Decimal(n), [r for r in text.split('\n') if n in _NUMBER.findall(r)]
+    def ok(row):
+        have = [d for d in map(Decimal, _NUMBER.findall(row)) if d in known and 0 < d < 1000][:16]
+        return any(a + b == v or a - b == v for a, b in itertools.permutations(have, 2)) or (len(have) > 2 and sum(have) == v)
+    return bool(rows) and all(map(ok, rows))
 
 
 def check(answer, question, user, known=''):
@@ -209,12 +259,16 @@ def check(answer, question, user, known=''):
     asked = {Decimal(n) for n in _NUMBER.findall(question)}
     if asked & _evidence_numbers(user) & {Decimal(n) for n in answer_numbers}: made.add(0.0)
     nums = [n for n in nums if round(float(n), 6) not in made]
+    nums = [n for n in nums if not _line_sum(n, text, known_values)]   # [12-25 F164]
     if nums:   # [cons_20261211h15d P230 ①] 답에 이름이 나온 근거 표 행들의 같은 칸 값의 합(경영학의이해·현대생활과세금 → 학점 3+3 = 6, 피연산자를 답에 적지 않음)
         made_rows = record_sums(answer, user, question)
         nums = [n for n in nums if Decimal(n) not in made_rows]
     if nums:   # [cons_20261203h9 P215] 답에 적은 식(18 + 15 + 9 = 42)의 결과: 피연산자가 모두 근거·질문의 수(또는 앞 식의 결과)이고 계산이 맞을 때만
         ok = _written_arithmetic(text, known_values)
         nums = [n for n in nums if Decimal(n) not in ok]
+    if nums: nums = [n for n in nums if n not in _edge_years(text, allowed)]   # [12-25 X161]
+    # [12-25 X023] 근거의 '면제'를 '0학점'으로 쓴 것은 같은 뜻이다 — 0이 나온 문장마다 면제라고 함께 적었을 때만
+    if '0' in nums and '면제' in allowed and all('면제' in x for x in re.split(r'(?<=[.!?。])\s+|\n+', text) if re.search(r'(?<![\d.])0(?![\d.])', x)): nums.remove('0')
     if nums:   # [cons_20261202h2 ⑧ F] 답이 나열한 근거 이름 수와 같은 정수는 답이 센 개수(HOLDOUT9:L309)
         listed, sets = _listed_sets(answer, allowed)
         listed = listed | _group_counts(sets, user)   # [cons_20261203h9 P215] 나열한 이름들이 속한 근거 표 무리의 행 수(HOLDOUT14:L011 '총 5개')
@@ -222,6 +276,9 @@ def check(answer, question, user, known=''):
     if nums: problems.append({'kind': 'NUMBER_NOT_IN_EVIDENCE', 'values': nums})
     codes = sorted({c for c in _CODE.findall(answer) if c not in allowed})
     if codes: problems.append({'kind': 'CODE_NOT_IN_EVIDENCE', 'values': codes})
+    # [12-25 F5_G18_3] 근거·질문에 없는 영어 낱말은 자료에 없는 약어 풀이를 지어낸 것이다('W는 중도포기(Withdrawal)') — 2절: 원문이 풀이하지 않은 약어는 일반 뜻으로 답하지 않음
+    body = _plain(allowed); words = [w for w in dict.fromkeys(_WORD.findall(answer)) if _plain(w) not in body]
+    if words: problems.append({'kind': 'WORD_NOT_IN_EVIDENCE', 'values': words})
     # v334: '챗봇 안내' 항목 글 자체에 적힌 쪽수(자료: …19쪽)는 출처 표기가 아니라 안내 내용이므로 허용한다
     # (유형 세트 S149 "어떤 자료 보고 답해?" — 안내 문구를 옮긴 답이 두 번 걸려 대체문이 나감). 그 밖의 출처 표기는 그대로 막는다.
     guide = json.dumps([it for g in ('근거',) for it in (user.get(g) or []) if isinstance(it, dict) and it.get('종류') == '챗봇 안내'], ensure_ascii=False)
@@ -235,6 +292,7 @@ def check(answer, question, user, known=''):
     if re.search(r'(?<![0-9\s])\s*쪽', question):
         qn = {int(n) for n in re.findall(r'(?<![0-9.])\d+(?![0-9.])', question)}
         cites = [c for c in cites if not (re.fullmatch(r'\d+\s*쪽', c) and int(re.match(r'\d+', c).group()) in qn)]
+    if cites and _real_citation(answer, allowed, pages): cites = [c for c in cites if not re.fullmatch(r'출처\s*[:：]', c)]   # [12-25 X083]
     if cites: problems.append({'kind': 'SOURCE_CITATION_WRITTEN', 'values': cites})
     # v319: '근거 없음·명시 없음'이라고 쓴 문장에 근거 항목(짧은 이름)이나 표의 행 이름이 나오면, 입력에 있는 것을 없다고 쓴 것으로 본다
     # (30160 "확대교양: 제공된 자료에 근거가 없습니다" — 확대교양 항목·자율이수 규정이 입력에 있었음). 질문별 분기 없음.
@@ -252,6 +310,7 @@ _BULLET = re.compile(r'^\s*[-•*·]\s+(.*)$')
 _ARITH_UNIT = r'\s*(?:학점|과목|개|시수|시간|점|주|회|명)?'
 _ARITH = re.compile(r'(\d+(?:\.\d+)?)' + _ARITH_UNIT + r'((?:\s*[+\-−]\s*\d+(?:\.\d+)?' + _ARITH_UNIT + r')+)\s*=\s*(\d+(?:\.\d+)?)')
 _ARITH_TERM = re.compile(r'([+\-−])\s*(\d+(?:\.\d+)?)')
+_TIMES = re.compile(r'(?<![\d.])(\d+(?:\.\d+)?)' + _ARITH_UNIT + r'\s*[×xX*]\s*(\d+(?:\.\d+)?)' + _ARITH_UNIT + r'\s*=\s*(\d+(?:\.\d+)?)')
 
 
 def _written_arithmetic(text, known):
@@ -266,13 +325,30 @@ def _written_arithmetic(text, known):
             if not all(v in known or v in ok for _s, v in terms): continue
             total = sum(v if s == '+' else -v for s, v in terms)
             if total == Decimal(m.group(3)): ok.add(total)
+        for m in _TIMES.finditer(text):   # [12-25 X166] '3학점 × 7과목 = 21학점'도 같은 기준으로 다시 계산해 본다
+            a, b, c = (Decimal(v) for v in m.groups())
+            if all(v in known or v in ok for v in (a, b)) and a * b == c: ok.add(c)
     return ok
+
+
+_CITED = re.compile(r'(?:원문|교육과정|자료)?\s*(?:PDF|pdf)?\s*(\d+)\s*(?:[~∼-]\s*(\d+))?\s*쪽')
+_CITED_AT = re.compile(r'출처\s*[:：]\s*([^\n)）\]]*)')
+
+
+def _real_citation(answer, allowed, pages):
+    """[12-25 X083] '출처:' 뒤에 적은 것이 모두 작성 입력에 있는 쪽이나 학사담당자 확인이면 지어낸 출처가 아니다('컴퓨터구조의 이수 의무는 출처마다 어떻게 되어 있어?'에 '(출처: PDF 17~18쪽, 학사담당자 답변)'). 하나라도 아니면 그대로 막는다."""
+    def real(part):
+        m = _CITED.fullmatch(part)
+        if m: return set(range(int(m.group(1)), int(m.group(2) or m.group(1)) + 1)) <= pages
+        return bool(re.fullmatch(r'학사\s*담당자\s*(?:답변|확인|답)?', part)) and '학사담당자' in allowed
+    spans = [[x.strip(' .*') for x in re.split(r'[,，·/;]|\s및\s', t) if x.strip(' .*')] for t in _CITED_AT.findall(answer)]
+    return bool(spans) and len(spans) == len(re.findall(r'출처\s*[:：]', answer)) and all(ps and all(map(real, ps)) for ps in spans)
 
 
 def _group_counts(sets, user):
     """[cons_20261203h9 P215] 답이 나열한 이름(sets)이 근거 표(행 목록)의 한 칸 값과 모두 같으면, 그 행들이 함께 가진 칸 값(학년 2·학기 2학기 등)을
     모두 가진 행의 수. 답이 '이 중 4개 … 총 5개'처럼 나열한 이름이 속한 무리 전체를 센 개수(HOLDOUT14:L011)."""
-    norm = lambda s: re.sub(r'[^0-9A-Za-z가-힣]+', '', str(s)).upper()
+    norm = _NORM
     tables = []
 
     def walk(x):
@@ -303,7 +379,7 @@ def _listed_sets(answer, allowed):
     """[cons_20261202h2 ⑧ F] 답이 쉼표 목록(한 문장)이나 줄 목록(- 표시가 둘 이상 이어짐)으로 나열한 이름이 모두 근거·질문 글에 있으면 그 이름 수.
     답이 직접 센 개수(HOLDOUT9:L309 '7가지 — TOEIC, TOEIC Speaking, …, FLEX')가 근거 숫자가 아니라서 NUMBER_NOT_IN_EVIDENCE로 막히던 것.
     [h9] (개수 집합, 나열한 이름 집합 목록)을 돌려준다."""
-    norm = lambda s: re.sub(r'[^0-9A-Za-z가-힣]+', '', str(s)).upper()
+    norm = _NORM
     pool = norm(allowed)
 
     def found(cands):
@@ -355,7 +431,8 @@ def _evidence_numbers(x):
 
 
 _FIELD_NUM = re.compile(r'\s*(\d+(?:\.\d+)?)\s*(?:학점|시간|시수|주|회|점)?\s*')
-_NORM = lambda s: re.sub(r'[^0-9A-Za-z가-힣]+', '', str(s)).upper()
+# [12-25 F147] NFKC: '글로벌리더십Ⅰ'과 '글로벌리더십Ⅱ'처럼 로마 숫자만 다른 과목 이름 열두 쌍을 같은 이름으로 보던 것(27과목을 맞게 나열한 답의 '27개'가 막힘)
+_NORM = lambda s: re.sub(r'[^0-9A-Za-z가-힣]+', '', unicodedata.normalize('NFKC', str(s))).upper()
 
 
 def _name_records(user):

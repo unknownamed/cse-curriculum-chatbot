@@ -107,13 +107,34 @@ def _one_hangul_apart(a, b):
     if len(a) != len(b) or len(a) < 5 or a == b: return False
     diff = [(x, y) for x, y in zip(a, b) if x != y]
     return len(diff) == 1 and _HANGUL(diff[0][0]) and _HANGUL(diff[0][1])
+
+
+_SAME_SENSE = (('의과와및', '', ''), ('개원이총', '', '론'), ('학업', '공', ''), ('습험', '실', ''))      # 과목 이름에서 뜻이 같은 한 글자: (서로 바꿔 쓰는 글자들, 바로 앞, 바로 뒤)
+
+
+def _sounds(a, b):
+    """[12-26 F425] 한 글자만 다른 두 이름의 그 글자가 낱자를 하나라도 나누면 참. '중국어회화'를 '한국어회화'로, '경영학원론'을 '경제학원론'으로 잇던 것 — 오타·표기 차이(터·타, 팅·틸)는 낱자를 나누지만 다른 말은 나누지 않는다. 후보가 하나인지는 이 조건을 보기 전에 센다."""
+    p, q = _KEY(a), _KEY(b); i = next(j for j, (u, v) in enumerate(zip(p, q)) if u != v); x, y = p[i], q[i]
+    if any(x in same and y in same and (not left or p[i - 1:i] == left) and (not right or p[i + 1:i + 2] == right) and (left or right or 0 < i < len(p) - 1) for same, left, right in _SAME_SENSE): return True      # [12-26 rev27 A14] '공학수학1'(공업수학1)·'대학생활과설계'(대학생활의설계)
+    return bool(_jamo(x) & _jamo(y))
+
+
+def _alike(val, dom):
+    hits = [d for d in dom if _one_hangul_apart(d, val)]; return hits if len(set(hits)) == 1 and _sounds(hits[0], val) else []
+
+
+def _jamo(ch):
+    n = ord(ch) - 0xac00; first, mid, last = n // 588, n % 588 // 28, n % 28
+    return {'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ'[first], 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ'[mid], ' ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ'[last]} - {' '}
+
+
 _TOK = lambda s: tuple(sorted(t for t in re.split(r'[\s\W_]+|와|과|및', str(s)) if t))
 
 
 def _near(val, dom):
     """[cons_20261202h3 P183] fix()와 같은 표기 맞춤(띄어쓰기·문장부호 / 와·과·및 앞뒤 순서 / 한글 한 글자) — 하나로 정해질 때만."""
     hits = [d for d in dom if _KEY(d) == _KEY(val)] or [d for d in dom if _TOK(d) == _TOK(val) and _TOK(val)] \
-        or [d for d in dom if _one_hangul_apart(d, val)]
+        or _alike(val, dom)
     return hits[0] if len(set(hits)) == 1 else None
 
 
@@ -136,6 +157,9 @@ def _contains_near(val, dom):
                 kk = _KEY(d[i:j])
                 if kk == k: found.add(d[i:j]); break
                 if not k.startswith(kk): break
+    if not found and '가' <= str(val)[:1] <= '힣':      # [12-26 F505] CONTAINS '공학수학1'·'데이터베이스' — 같은 길이의 부분 글 가운데 한 글자만 다르고 소리나 뜻이 가까운 것이 하나뿐일 때
+        near = {d[i:i + len(val)] for d in dom for i in range(len(d) - len(val) + 1)}; near = {w for w in near if _one_hangul_apart(w, val) and _sounds(w, val)}
+        return near.pop() if len(near) == 1 else None
     return found.pop() if len(found) == 1 else None
 
 
@@ -157,7 +181,7 @@ def fix_literals(stmt, domain, name_to_course, columns=None):
             c = name_to_course(val) if lab == '과목' else None
             if c and c in dom: return c
         hits = [d for d in dom if _KEY(d) == _KEY(val)] or [d for d in dom if _TOK(d) == _TOK(val) and _TOK(val)] \
-            or [d for d in dom if _one_hangul_apart(d, val)]
+            or _alike(val, dom)
         return hits[0] if len(set(hits)) == 1 else None
 
     def cols_of(var):

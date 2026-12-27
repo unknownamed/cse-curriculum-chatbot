@@ -92,7 +92,7 @@ class Server:
         finally:
             response.close()
 
-    def stream(self, body, budget=None, stop_when=None, on_text=None):
+    def stream(self, body, budget=None, stop_when=None, on_text=None, on_first=None):
         """/completion 흘려받기. 반환 (마지막 조각 + 이어 붙인 content, 끊었는지). budget이 다 되면 RequestStopped(연결을 닫아 서버 생성도 멈춤).
         stop_when(이어 붙인 최근 글)이 참이면 끊고 (지금까지 글, True)."""
         data = json.dumps(dict(body, stream=True), ensure_ascii=False).encode('utf-8')
@@ -125,6 +125,8 @@ class Server:
                 chunk = json.loads(line[6:])
                 text.append(chunk.get('content', ''))
                 pieces += 1
+                if on_first is not None and chunk.get('content'):   # [12-25] 첫 글자를 받음(작성이 시작됨)
+                    on_first(); on_first = None
                 if on_text is not None and chunk.get('content'):   # [12-15 흘려 보내기] 받은 글을 넘기기만 함(요청 본문은 그대로)
                     on_text(''.join(text))
                 if chunk.get('stop'):
@@ -139,6 +141,33 @@ class Server:
         return dict(final, content=''.join(text)), False
 
 
+class SlotLock:
+    """[12-27 F628] 모델 서버의 자리(슬롯 0) 하나를 번갈아 쓰는 잠금. 잡을 때마다 번호가 오르므로, 미리 불러 둔 앞부분 상태가
+    그대로인지(그 뒤로 아무도 자리를 쓰지 않았는지)를 번호로 안다. PDF 추출처럼 다른 연결로 자리를 쓰는 쪽도 이 잠금을 잡는다."""
+
+    def __init__(self):
+        self._lock, self.turn, self.on_idle = threading.Lock(), 0, None
+
+    def acquire(self, blocking=True, timeout=-1):
+        ok = self._lock.acquire(blocking, timeout)
+        if ok:
+            self.turn += 1
+        return ok
+
+    def release(self):
+        self._lock.release()
+
+    def locked(self):
+        return self._lock.locked()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+
+
 class Selector:
     """고르기 제공자: 패키지의 고르기 요청(Ollama /api/chat 꼴 wire) → 같은 llama-server.
     current_budget: 지금 요청의 시간 예산을 돌려주는 함수(없으면 None). context_tokens: 서버 문맥(65536)."""
@@ -147,7 +176,9 @@ class Selector:
         self.server, self.model, self.current_budget = server, model, current_budget
         self.context_tokens, self.check_context = context_tokens, check_context
         self.on_event = on_event or (lambda event: None)
-        self.lock = threading.Lock()
+        self.lock = SlotLock()
+        self.lock.on_idle = self.restore_ahead
+        self.last, self.ahead = None, None   # 마지막에 쓴 앞부분 상태, 미리 불러 둔 것(잠금 번호, 파일)
         self.states = {}     # 지시문 키 → {'file', 'prefix', 'n_saved'}
         self.grammars = {}   # json_schema(정렬 JSON) → 서버가 만든 GBNF
         self.proof = {'requests': 0, 'restored': 0, 'full_prompt': 0, 'prefix_saves': [], 'fence': {'울타리': 0, '울타리 없음': 0},
@@ -158,6 +189,7 @@ class Selector:
         with self.lock:
             self.states.clear()
             self.grammars.clear()
+            self.last = self.ahead = None
 
     def render(self, messages, kwargs):
         return self.server.call('POST', '/apply-template', {'messages': messages, 'chat_template_kwargs': kwargs})['prompt']
@@ -179,6 +211,19 @@ class Selector:
     def restore(self, state):
         back = self.server.call('POST', '/slots/0?action=restore', {'filename': state['file']})
         return back.get('n_restored') == state.get('n_saved')
+
+    def restore_ahead(self, turn):
+        """[12-27 F628] 답을 다 쓴 뒤 쉬는 동안 다음 질문이 쓸 앞부분 상태를 미리 불러 둔다(질문마다 약 0.6초). 같은 파일을 같은 자리에
+        불러 오는 때만 앞당기므로 서버가 하는 계산과 답은 같다. 그 사이 다른 요청이 자리를 잡았으면 하지 않는다."""
+        with self.lock:
+            state = self.last
+            if self.lock.turn != turn + 1 or not state or state not in self.states.values():
+                return
+            try:
+                if self.restore(state):
+                    self.ahead = (self.lock.turn, state['file'])
+            except Exception:   # 못 불러 두면 다음 질문이 전처럼 스스로 불러 온다
+                self.ahead = None
 
     def __call__(self, wire, *, model, profile, stage):
         request = json.loads(wire)
@@ -204,7 +249,10 @@ class Selector:
             if self.check_context:
                 self.ensure_fits(prompt, n_predict)
             restored = bool(state and prompt.startswith(state['prefix']))
-            if restored and not self.restore(state):
+            ahead, self.ahead, self.last = self.ahead, None, state
+            early = restored and ahead == (self.lock.turn - 1, state['file'])
+            self.proof['restored_ahead'] = self.proof.get('restored_ahead', 0) + bool(early)
+            if restored and not early and not self.restore(state):
                 restored = False
                 self.proof.setdefault('restore_mismatch', 0)
                 self.proof['restore_mismatch'] += 1
@@ -304,6 +352,9 @@ class Writer:
             raise ValueError('Unsupported writer output format')
         with self.lock:
             reply, metrics = self.complete(request['messages'], options, schema)
+            turn = getattr(self.lock, 'turn', None)
+        if getattr(self.lock, 'on_idle', None):
+            threading.Thread(target=self.lock.on_idle, args=(turn,), daemon=True).start()
         if schema is not None:
             metrics['output_schema_sha256'] = sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()
         return reply, metrics
@@ -320,7 +371,8 @@ class Writer:
             body['json_schema'] = schema
         started = time.monotonic()
         budget = self.current_budget()
-        completion, _ = self.server.stream(body, budget, on_text=getattr(budget, 'text_sink', None) if schema is None else None)
+        completion, _ = self.server.stream(body, budget, on_text=getattr(budget, 'text_sink', None) if schema is None or getattr(getattr(budget, 'text_sink', None), 'extract', None) else None,
+                                           on_first=(lambda: setattr(budget, 'writing', True)) if budget is not None else None)
         generation_seconds = time.monotonic() - started
         timing = completion['timings']
         evaluated = int(completion['tokens_evaluated'])

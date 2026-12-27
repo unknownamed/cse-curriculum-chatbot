@@ -11,7 +11,7 @@
 import json, re
 
 from .year_scope import AXES, bounds, overlap, show, uncovered
-from . import m7_fixes
+from . import m7_fixes, table_groups, general_fix
 
 MAX_DEPTH = 2
 FULL, ITEM, ROWS = 'FULL', 'ITEM', 'ROWS'
@@ -46,7 +46,7 @@ TABLE_NAMES = {'포함': '포함 과목', '대상 과목': '대상 과목', '선
 COURSE_FIELDS = [('code', 'COURSE_CODE'), ('credits', 'CATALOG_CREDITS'), ('classification', 'CLASSIFICATION_SOURCE'), ('year', 'PLANNED_YEAR'), ('term', 'PLANNED_TERM'), ('area', 'GENERAL_AREA')]
 ROW_PIDS = {'COURSE_CODE', 'COURSE_NAME', 'PLANNED_YEAR', 'PLANNED_TERM', 'CLASSIFICATION_SOURCE', 'CATALOG_CREDITS', 'GENERAL_AREA'}   # 과목 한 줄에 이미 있는 칸(항목 값에 다시 넣지 않음)
 SKIP_ATTRS = {'aliases', 'slot', 'role', 'cap_area', 'admission_before', 'admission_year', 'name_printed', 'part', 'page', 'code', 'english', 'credits', 'classification', 'year', 'term', 'area',
-              'related_department', 'marks', 'conditions', 'table_id', 'roadmap', 'standalone', 'settled', 'open'}   # standalone = 그래프 연결 검사용 표시(모델에 주지 않음)
+              'related_department', 'marks', 'conditions', 'table_id', 'roadmap', 'standalone', 'settled', 'open', 'menu_hint', 'outside_scope'}   # standalone = 그래프 연결 검사용 표시(모델에 주지 않음)
 
 
 ATTR_LABELS = {'value': '기준값', 'unit': '단위', 'op': '기준 방식', 'open': '원문이 정하지 않은 부분', 'choose': '골라야 하는 과목 수',
@@ -150,11 +150,43 @@ def _show(kg, v):
 H11_EMPTY_NOTE = False
 
 
-def query_view(kg, sel, res, full=True, year_scope=None, in_evidence=None):
+# [12-25 P208] 질문이 칸 이름 뒤에 값을 적었으면('학년 칸이 4, 학기 칸이 2', '개설학년 4') 그 칸에 그 값만 인쇄된 행이 물은 것이다. '4학년 2학기'처럼 값이 앞이면 그대로 둔다
+_NAMED_COL = {k: re.compile(r'%s(?!도|제|별)\s*(?:칸|란|열)?\s*(?:이|은|는|에|을|를|:|=)?\s*(?:딱|정확히|오직)?\s*[‘\'"“]?\s*(%s(?:\s*[.,·]\s*%s)*)%s\s*[’\'"”]?(?![0-9]|\s*[.,·~\-/]\s*[0-9]|\s*(?:학년|학기|학점|과목|개|명|번|회|월|주|시|이상|이하|부터|까지))' % (w, d, d, u))
+              for k, w, d, u in (('y', '학년', '[1-4]', ''), ('t', '학기', '[12]', '(?:학기)?'))}
+
+
+_EXACT_TERM = re.compile(r'(?:정확히|딱)\s*([1-4])\s*학년\s*([12])\s*학기|(?<![0-9,~\-])([1-4])\s*학년\s*([12])\s*학기\s*(?:로만|에만\s*(?:열|개설|편성|배정|배치)|(?:이?라고)?만\s*(?:적힌|찍힌|인쇄|표기))')
+
+
+def asked_printed(res, asked):
+    """조회 결과 가운데 질문이 짚은 칸을 좁힌 것 → (그 결과, 그 조건 이름) 또는 None."""
+    want = {k: set(re.findall(r'[1-4]', m.group(1))) for k, p in _NAMED_COL.items() for m in [p.search(str(asked or ''))] if m}
+    if not want:   # '정확히 3학년 1학기인 행', '3학년 1학기로만 표기된'
+        m = _EXACT_TERM.search(str(asked or ''))
+        if m: want = {'y': {m.group(1) or m.group(3)}, 't': {m.group(2) or m.group(4)}}
+    if not want: return None
+    hits = []
+    for one in (res.get('한 값만 인쇄된 행') or []) + (res.get('값이 같은 좁힌 결과') or []):
+        for a in one.get('좁힌 칸') or []:
+            has = {('y' if part.startswith('학년') else 't'): set(re.findall(r'[1-4]', part)) for part in a['조건'].split(', ')}
+            if has and all(want.get(k) == v for k, v in has.items()): hits.append((len(has), one, a['조건']))
+    return max(hits, key=lambda h: h[0])[1:] if hits else None
+
+
+def query_view(kg, sel, res, full=True, year_scope=None, in_evidence=None, asked=None):
     """쿼리 결과(cypher_graph.run) → 작성 모델에 주는 꼴. 행이 가리키는 과목은 과목 한 줄(course_row)로, 과목 아닌 항목은 이름으로 적고 항목 자체는 '찾은 항목'에 한 번씩 둔다.
     쿼리가 조건·정렬에 쓴 과목 칸 가운데 과목 한 줄에 없는 값(주전공능력·로드맵·표시 등)도 함께 보인다. 세거나 합친 값은 돌려준 그대로.
     full=False: 입력 한도를 넘을 때 — 과목명·학수번호와 쿼리가 돌려준 값만, 찾은 항목은 이름·종류만."""
     from . import cypher_graph as cg
+    hit = asked_printed(res, asked) if asked else None
+    if hit:   # [12-25 P208] 물은 칸을 좁힌 결과가 '결과', 여러 값이 인쇄된 행까지 넣은 결과는 참고
+        one, name = hit
+        keep = {k: v for k, v in one.items() if k not in ('조건', '좁힌 칸')}
+        view = query_view(kg, sel, dict(keep, 쿼리=res['쿼리']), full=full, year_scope=year_scope, in_evidence=in_evidence)
+        wide = query_view(kg, sel, {k: v for k, v in res.items() if k not in ('한 값만 인쇄된 행', '고른 표의 과목만', '값이 같은 좁힌 결과')}, full=False)
+        view['결과의 학년·학기 칸'] = name + '(질문이 말한 칸 값)'
+        view['여러 값이 인쇄된 칸(학년 2.3.4, 학기 1,2 등)까지 넣으면'] = {k: wide[k] for k in ('결과 수', '결과') if k in wide}
+        return view
     q = res['쿼리']
     # [cons_20261203h6 T1] 조회 고치기가 칸을 옮겼으면 실제로 실행한 조회의 칸도 보인다(HOLDOUT12:L336 부전공능력 → 주핵심역량)
     fixed = res.get('고친 조회') or {}
@@ -204,6 +236,19 @@ def query_view(kg, sel, res, full=True, year_scope=None, in_evidence=None):
             if name not in o: o[name] = _show(kg, v)
         out.append(o)
     view = {'조회한 것': sel.get('cypher_meaning') or sel.get('cypher') or q, '결과 수': res['결과 수'], '결과': out}
+    # [12-26 F368] 추가한 PDF: '로드맵 보면 …은 무슨 과목으로'에 로드맵 표가 아니라 편성표의 전공능력 칸으로 찾은 7과목을 로드맵의 과목이라고 답함 — 조회가 무엇을 보았는지 밝힘
+    asked = [n['name'] for n in (kg.nodes[i] for i in dict.fromkeys(sel.get('nodes') or []) if i in kg.nodes) if n['attrs'].get('menu_hint') and '편성표' not in n['name']
+             and any(w in str(sel.get('question_resolved') or '') for w in re.findall(r'[가-힣A-Za-z]{2,}', n['name']) if w not in ('교육과정', '교과목', '과목', '전공', '학과', '학점', '학년', '학기'))]
+    cols = list(dict.fromkeys(re.findall(r'(?<![\w가-힣])[A-Za-z_]\w*\.`?([가-힣][\w가-힣]*)', q)))
+    if asked and cols: view['조회한 칸'] = '과목 편성표의 %s 칸 — 질문이 말한 표(%s)를 본 것이 아님. 그 표의 값은 근거의 그 항목에 있음' % ('·'.join(cols), ', '.join(asked))
+    from . import query_members as qm
+    mem = res.get(qm.KEY)
+    if mem:   # [12-25 P225 ②] 센 값·합에 든 과목 — 조건이 질문과 맞는지 작성이 볼 수 있게
+        view['결과 값에 든 과목 수'] = len(mem)
+        view['결과 값에 든 과목'] = [course(c) for c in mem] if full and len(mem) <= qm.FULL else qm.rows(kg, mem, q)
+    elif full and (mem == [] or not res['결과 수']):   # [12-25 P314 ②] 조건에 맞는 과목이 없음: 고른 묶음의 과목마다 조회에 쓴 칸의 값
+        rows = qm.chosen_columns(kg, sel, q)
+        if rows: view['고른 묶음의 과목과 조회에 쓴 칸의 값'] = rows
     if moved:   # [cons_20261203h6 T1] 고르기 조회('조회한 것')와 실제 조회의 칸이 다름 — 항목·값으로
         view['실제 조회에서 바꾼 조건'] = [dict(t) for t in dict.fromkeys(
             (('고르기 조회의 칸', x['칸'].split('.', 1)[-1]), ('값', x.get('원래')), ('실제로 찾은 칸', x['바꾼 칸'].split('.', 1)[-1]),
@@ -249,7 +294,7 @@ def sources(n):
     out = []
     for f in n['facts']:
         s = f['source']
-        if s.get('document') == 'PDF': out.append('PDF %s쪽' % s['page'])
+        if s.get('document') == 'PDF': out.append(('%s %s쪽' % (s['document_label'], s['page'])) if s.get('document_label') else 'PDF %s쪽' % s['page'])   # [확장 12-16] 관리자가 올린 PDF는 문서 이름으로
         elif s.get('document') == 'REQUIREMENTS': out.append('PDF %s쪽 (등록 요건)' % '~'.join(map(str, s.get('pages') or [])))
     out += ['PDF %s쪽' % r['page'] for r in n.get('member_rows') or [] if r.get('page')]
     out += ['학사담당자 답변 %d~%d줄' % tuple(q['lines']) for q in n['staff_quotes']]
@@ -502,6 +547,7 @@ def expand(kg, sel):
     )
     year_scope = None
     effects = {}
+    has_periods = any(transition_span(kg, n) is not None for n in kg.nodes)   # [확장 12-23 P302] 적용연도 구간 항목이 없는 교육과정 층에서는 경과조치 대조를 하지 않는다
     if admission or applicable:
         year_scope = {'자료의 교육과정 연도': source_year}
         year_scope.update({label: slots[k] for k, label in AXES.items() if bounds(slots.get(k))})
@@ -509,7 +555,8 @@ def expand(kg, sel):
         if sel.get('confirmed'):   # 확정 단계(confirm.py): 학생이 말한 적용연도가 아니라 입학연도로 정한 값
             year_scope['교육과정 적용연도를 정한 방법'] = _basis(sel['confirmed'][0])
         if not applicable:
-            year_scope['교육과정 적용연도'] = '질문에 제시되지 않음'
+            both = either_year(kg, sel.get('confirm_exception_span'), admission)   # [12-26 F515]
+            year_scope['교육과정 적용연도'] = either_text(both) + ' — 어느 쪽이든 걸리는 경과조치가 같음' if both else '질문에 제시되지 않음'
         if unrelated:
             year_scope['자료의 요건 사용'] = '교육과정 적용연도를 확인하거나 자료 연도의 기준을 설명할 때 참고'
         if prior_admission and ordinary:
@@ -518,7 +565,7 @@ def expand(kg, sel):
             roots += [r for r in kg.sources(prior, '적용 대상') if transition_span(kg, r) is None]
         elif current_admission and (not applicable or requested_current):
             roots.append(current)
-        if applicable and applicable != current_span:
+        if applicable and applicable != current_span and has_periods:
             effects, matches, available = transition_effects(kg, applicable)
             scope_ids.extend(available)
             coverage = sorted({transition_span(kg, t) for t in available})
@@ -533,7 +580,7 @@ def expand(kg, sel):
                                    % (g[0] if g[0] == g[1] else '%d~%d' % g, OPEN_VALUE) for g in gaps]
             computed.append(block)
     comparisons = []
-    if slots.get('english_test'):
+    if slots.get('english_test') and english_named(kg, slots['english_test']):
         table = kg.slot_tables.get('english_test')   # 그 조건 표를 '조건'으로 쓰는 규정을 펼친다
         roots += kg.sources(table, '조건') if table else []
         if not unrelated:
@@ -579,11 +626,11 @@ def expand(kg, sel):
         # 과목 나열은 직접 고른 영역만, 그리고 길지 않을 때만. 그 밖에는 과목 수만 준다(작성 모델 입력 한도)
         if sel.get('list_courses') and full[nid] == 0 and len(members) <= LIST_ROW_LIMIT: rows[(nid, '이 영역의 과목')] = members
         elif sel.get('list_courses') and full[nid] == 0 and len(members) <= NAME_LIST_LIMIT:   # v319: 길면 과목명만
-            computed.append({'항목': kg.name(nid), '과목 수': len(members), '과목명': sorted(names(kg, members))})
+            computed.append({'항목': kg.name(nid), **general_fix.credit_names(kg, members, sel.get('question_resolved')), '과목 수': len(members), '과목명': sorted(names(kg, members))})   # [12-25 F322] '사회와문화는 2학점짜리도 있어요?'에 학점 없는 이름 68개만 주어 다른 영역의 과목을 댐
         elif sel.get('list_courses') and full[nid] == 0:
             computed.append({'항목': kg.name(nid), '과목 수': len(members), '목록이 길어 나열하지 않음': True,
                              '하위 영역별 과목 수': {kg.name(c): len(area_courses(kg, c)) for c in kg.targets(nid, '구성')}})
-        else: computed.append({'항목': kg.name(nid), '이 영역에 속하거나 채울 수 있는 과목 수': len(members)})
+        else: computed.append({'항목': kg.name(nid), '이 영역에 속하거나 채울 수 있는 과목 수': len(members), **(general_fix.credit_names(kg, members, sel.get('question_resolved')) if full[nid] == 0 else {})})   # [12-25 F249]
     # 조건부 과목의 조건이 이 학과 계열이면 그 사실(사용자 확인)을 함께 둔다
     cond = {(e['src_node'], e['dst_node']) for ids in rows.values() for c in ids for e in kg.inn[c] if e['type'] == '조건부 선택 가능'}
     if any(st in kg.program_fields for st, _ in cond) or any(n in kg.program_fields for n in order):
@@ -600,11 +647,19 @@ def expand(kg, sel):
     seen_claims = set()
     for nid in order:
         n = kg.nodes[nid]
-        reference = unrelated and n['kind'] in COHORT_KINDS and n['topic'] != 'APPLY' and kg.applies(nid)
+        reference = has_periods and unrelated and n['kind'] in COHORT_KINDS and n['topic'] != 'APPLY' and kg.applies(nid)
         if reference and nid not in effects:
             dropped_ids.add(nid)
             continue
         it = item(kg, nid, nid in full, rows_ok=full.get(nid, 9) <= 1, claim_seen=seen_claims, group_conditions=True, student=student)
+        if nid in explicit_roots and it.get('행'):   # [12-25] 칸 값이 몇 가지뿐인 표(연계표)는 값별 이름으로 묶어 준다
+            group = table_groups.crossed(kg, nid)
+            if group: computed.append(group)
+            group = table_groups.extremes(kg, nid, it['행'], sel.get('question_resolved'))   # [12-25 F151]
+            if group: computed.append(group)
+        if nid in explicit_roots and it.get('값 행'):   # 영역을 번호로만 적은 표(16쪽 권장표의 '균형교양(4영역)')
+            group = table_groups.areas(kg, nid, it['값 행'])
+            if group: computed.append(group)
         # Keep the selection boundary visible after traversal. Linked evidence remains available.
         if explicit_roots and any(other not in explicit_roots for other in order):
             it = {'조회 경로': '질문에서 선택' if nid in explicit_roots else '선택 항목에서 연결', **it}
@@ -625,6 +680,9 @@ def expand(kg, sel):
                     if conds: r['선택 조건'] = conds
                     table.append(r)
                 it.setdefault('과목', {})[label] = table
+                if nid in explicit_roots and n['kind'] != '영역':   # [12-25] 이수구분이 섞인 표(수강제한 목록 등)는 이수구분마다·행마다 세어 준다
+                    group = table_groups.mixed(kg, nid, cids, it.get('값 행'))
+                    if group: computed.append(group)
         # A conditional alternative and the common options belong to one choice.
         # A student-only course marker has no alternative edge to that choice.
         if kg.nodes[nid]['attrs'].get('choose'):
@@ -646,6 +704,9 @@ def expand(kg, sel):
                 table.pop(TABLE_NAMES['포함'], None)
                 table['같은 선택 칸의 과목'] = choice
         (items_source if reference else items).append(it)
+    pairs = table_groups.joined(computed, sel.get('question_resolved') or '')
+    if pairs: computed.append(pairs)
+    items += duty_items(kg, explicit_roots, items)   # [12-24 P127·P128·P133]
     # 현재 자료의 규정이 관계 이름을 통해 다른 교육과정의 요구사항으로 새어 들어가지 않도록 한다.
     rel = [[kg.name(a), REL_TEXT.get(t, t), kg.name(b)] for a, t, b in dict.fromkeys(triples) if a not in dropped_ids and b not in dropped_ids]
     groups = {f'{source_year} 교육과정의 요건·규정 (경과조치 대조용)': items_source} if items_source else {}
@@ -654,10 +715,11 @@ def expand(kg, sel):
     # (det 학번 판정 existing396_5122: '2019학번 심층상담'을 근거 없음으로 골라 표 대조가 빠짐 — 22_det_학번후보_판정.md 확정 층).
     # 근거 없음은 근거 항목이 있으면 작성 단계에서 조회로 바뀌므로(service.py) 이 표가 그 학생의 근거가 된다.
     table_routes = ('LOOKUP', 'NO_EVIDENCE', 'PERSONAL') if sel.get('confirmed') else ('LOOKUP',)
-    if unrelated and sel.get('route') in table_routes and (applicable or (prior_admission and ordinary)):
+    if has_periods and unrelated and sel.get('route') in table_routes and (applicable or (prior_admission and ordinary)):
         historical, cited = historical_evidence(kg, explicit_roots, applicable, admission,
                                                 next(iter(sel.get('confirmed') or []), None),
-                                                exception=sel.get('confirm_exception_span'))   # [cons_20261202h2 ⑦ B]
+                                                exception=sel.get('confirm_exception_span'),   # [cons_20261202h2 ⑦ B]
+                                                question=sel.get('question_resolved') or '')   # [12-24 P147]
         if historical:
             historical_tables = [r for r in explicit_roots if kg.nodes[r].get('member_rows')]
             current_reference = [
@@ -670,8 +732,14 @@ def expand(kg, sel):
             # 표 대조로 갈아 끼우며 사라짐). 다른 학생 유형 조건뿐인 규정(예: 2026학번 경과조치 없음)은 지금처럼 뺀다.
             kept = [r for r in explicit_roots if m7_fixes.on('M6-2') and own_rule(kg, r, student)]
             kept_seen = set()
+            # [12-24 P101] 고른 조건·설명·표시 항목(영어 이수면제 시험별 점수 등)의 내용을 버리면 자료에 있는 값을 없다고 답한다(2019학번의 '토플은 몇 점').
+            # 내용을 다 주고 어느 교육과정 자료의 값인지만 적는다. 경과조치 조항은 위 표 대조에 내용이 있으므로 지금처럼 이름만.
+            def _picked(r):
+                if r in kept: return item(kg, r, True, claim_seen=kept_seen, group_conditions=True, student=student)
+                if kg.nodes[r]['kind'] not in ('조건', '설명', '표시 기호') or transition_span(kg, r) or not kg.applies(r): return item(kg, r, False)   # 과목·학생 유형은 지금처럼(과목 줄은 따로 들어감)
+                return {**item(kg, r, True, claim_seen=kept_seen, group_conditions=True, student=student), '적용 상태': '%d 교육과정 자료의 값' % source_year}
             items = [historical] + [
-                item(kg, r, True, claim_seen=kept_seen, group_conditions=True, student=student) if r in kept else item(kg, r, False)
+                _picked(r)
                 for r in explicit_roots
                 if r in kept or (kg.nodes[r]['kind'] not in COHORT_KINDS and kg.nodes[r]['topic'] != 'APPLY')
             ]
@@ -698,6 +766,38 @@ INHERIT = ('구성', '요건', '필수 이수', '세부 규정')     # 영역에
 def transition_span(kg, nid):
     a = kg.nodes[nid]['attrs']
     return (a['year_from'], a['year_to']) if 'year_from' in a else None
+
+
+def duty_items(kg, roots, items):
+    """[12-24 P127·P128·P133] ① 같은 이름표의 요건 가운데 몫(최소전공 전공선택 24)만 고르고 전체(전공선택 57)를 고르지 않았으면 그 값이 몫임을 항목에 적는다.
+    ② 한 상위 영역(교양)의 하위 영역 하나를 통째로 고르고(기초교양, 또는 그 아래 묶음 전부) 형제 영역에 '영역별 각 N과목' 의무가 있는데 고르지 않았으면 그 요건 이름을 한 줄로 더한다."""
+    from .credit_observations import label
+    chosen = [r for r in roots or [] if r in kg.nodes]
+    for r in chosen:
+        if kg.nodes[r]['kind'] != '요건': continue
+        for total in kg.targets(r, '합계'):
+            if total not in chosen and kg.applies(total) and label(kg.nodes[total]) == label(kg.nodes[r]):
+                for it in items:
+                    if it.get('항목') == kg.name(r): it['이 값의 성격'] = '전체 요건 가운데 한 몫 — 전체 요건: %s' % kg.name(total)
+    def area(n):
+        k = kg.nodes[n]['kind']
+        if k == '영역': return n
+        got = kg.sources(n, '요건') if k == '요건' else kg.sources(n, '필수 이수') if k == '과목 묶음' else []
+        return next((a for a in got if kg.nodes[a]['kind'] == '영역'), None)
+    areas = {a for a in map(area, chosen) if a}
+    out = []
+    for top in {t for a in areas for x in [a, *kg.sources(a, '구성')] for t in kg.sources(x, '구성')}:
+        kids = kg.targets(top, '구성')
+        whole = [k for k in kids if k in areas or (kg.targets(k, '구성') and set(kg.targets(k, '구성')) <= areas)]
+        if top in areas or len(whole) != 1: continue
+        duty = {}
+        for k in kids:
+            if k in whole or k in areas or set(kg.targets(k, '구성')) & areas: continue
+            reqs = [r for r in kg.targets(k, '요건') if kg.applies(r) and not kg.nodes[r].get('applies_not')]
+            if any(kg.nodes[r]['attrs'].get('op') == '영역별 이상' for r in reqs) and not set(reqs) & set(chosen): duty[kg.name(k)] = [kg.name(r) for r in reqs]
+        if duty: out.append({'항목': '%s에서 함께 채워야 하는 다른 영역의 의무 요건' % kg.name(top), '종류': '요건', '값': duty,
+                             '출처': sorted({s for k in kids for r in kg.targets(k, '요건') if kg.name(r) in sum(duty.values(), []) for s in sources(kg.nodes[r])})})
+    return out
 
 
 def own_rule(kg, nid, student):
@@ -735,6 +835,33 @@ def transition_effects(kg, applicable):
             for d in [e['dst_node']] + sorted(descendants(kg, e['dst_node'])):
                 effects.setdefault(d, []).append((e['type'], t, match))
     return effects, matches, available
+
+
+def either_year(kg, exception, admission):
+    """[12-26 F515] '(선배는 06학번) 선배도 교양 26이에요?'에 26이 맞다면서 '적용연도가 확인되지 않았다'고 덧붙임 — 19쪽이 적용 교육과정을 따로 정한 구간의 학번도, 입학연도와 그 따로 정한 연도에 걸리는 경과조치가 (따로 정한 조항 말고) 모두 같으면 어느 쪽인지 몰라도 값이 정해진다.
+    그럴 때만 (입학연도, 따로 정한 연도, 그 조건)을 돌려준다. 걸리는 조항이 하나라도 다르면 None — 지금처럼 확인되지 않음으로 둔다. 어느 연도인지는 정하지 않는다."""
+    year = (exception or {}).get('입학연도')
+    if type(year) is not int or admission != (year, year): return None
+    def hit(y):
+        out = set()
+        for t, n in kg.nodes.items():
+            if n['kind'] != '경과조치 항목' or not transition_span(kg, t): continue
+            whole, paren = effective_span(kg, t)
+            if overlap((y, y), whole) or overlap((y, y), transition_span(kg, t)): out.add((t, bool(paren and overlap((y, y), paren))))
+        return out
+    mine, found = hit(year), []
+    for t, _p in mine:
+        v = kg.nodes[t]['attrs'].get('values') or {}
+        m = re.match(r'\s*((?:19|20)\d\d)\s*학년도', str(v.get('적용 교육과정') or ''))
+        if m: found.append((t, int(m[1]), str(v.get('조건') or '')))
+    if len(found) != 1 or found[0][1] == year: return None
+    (rule, other, when) = found[0]
+    return (year, other, when) if {x for x in mine if x[0] != rule} == {x for x in hit(other) if x[0] != rule} else None
+
+
+def either_text(both):
+    """either_year의 값을 읽는 글로 — '2012년 2월 이후 졸업대상자이면 2008, 아니면 2006'."""
+    return '%s이면 %d, 아니면 %d' % (both[2], both[1], both[0]) if both[2] else '%d 또는 %d' % both[:2]
 
 
 def descendants(kg, nid):
@@ -797,7 +924,7 @@ def _basis(confirmed):
     return '입학연도 교육과정 규칙(' + ', '.join(confirmed.get('근거') or []) + ') — ' + (confirmed.get('조건') or '')
 
 
-def historical_evidence(kg, selected, applicable, admission, confirmed=None, exception=None):
+def historical_evidence(kg, selected, applicable, admission, confirmed=None, exception=None, question=''):
     """Keep the requested effect independent of other rows in the matching table.
     confirmed: 확정 단계가 입학연도로 정한 적용연도(있으면 '질문에 명시된'이 아니라 '입학연도 기준으로 확정한'으로 적는다)."""
     span = applicable or admission
@@ -830,13 +957,16 @@ def historical_evidence(kg, selected, applicable, admission, confirmed=None, exc
     # [cons_20261124s4] 칸 이름을 뜻이 바로 읽히는 이름·값으로(고칠 것 P35·P36: '원문 표가 다루지 않는 대조 연도'·'대조 기준'이 답에 옮겨지거나
     # '경과조치가 없다'로 거꾸로 읽힘). 표 밖 연도는 칸 이름이 아니라 다른 항목과 같은 '원문이 정하지 않은 것' 줄로 준다.
     gaps = uncovered(span, [transition_span(kg, t) for t in coverage])
+    both = None if applicable else either_year(kg, exception, admission)   # [12-26 F515]
     lookup = {
         '원문 절': '연도별 경과조치',
         '이 학생의 교육과정 적용연도': ({'값': show(span), '정한 방법': _basis(confirmed)} if confirmed
                                 else {'값': show(span), '정한 방법': '질문에 명시됨'} if applicable
+                                else {'값': either_text(both), '정한 방법': '입학연도와 19쪽 경과조치 — 어느 쪽이든 아래에 걸리는 조항과 값이 같음'} if both
                                 else {'값': show(span), '정한 방법': '입학연도와 같다고 가정함(확인되지 않음)'}),
         '대조한 방법': ('입학연도 기준 적용연도의 표를 대조(전과·편입·재입학을 밝히지 않은 학생)' if confirmed
-                    else '질문에 명시된 적용연도의 표를 대조' if applicable else '교육과정 적용연도 미확인'),
+                    else '질문에 명시된 적용연도의 표를 대조' if applicable
+                    else '두 연도를 모두 표에 대조(걸리는 조항이 같음)' if both else '교육과정 적용연도 미확인'),
         '이 연도가 드는 19쪽 표': [
             {'구간': show(transition_span(kg, t)), '항목': kg.name(t), '출처': sources(kg.nodes[t])}
             for t in covered
@@ -844,7 +974,7 @@ def historical_evidence(kg, selected, applicable, admission, confirmed=None, exc
     }
     if gaps:
         lookup['19쪽 표가 다루는 교육과정 적용연도'] = [show(transition_span(kg, t)) for t in coverage]
-        lookup[OPEN_KEY] = ['경과조치: 교육과정 적용연도 %s의 경과조치 — %s (19쪽 표에 이 연도의 행이 없음)'
+        lookup[OPEN_KEY] = ['경과조치: 교육과정 적용연도 %s의 경과조치가 있는지 없는지 — %s (19쪽 표에 이 연도의 행이 없음)'
                             % (show(g) if not isinstance(show(g), list) else '%d~%d' % g, OPEN_VALUE) for g in gaps]
     # A selected row identifies both its period and the measures it describes. For a
     # different requested year keep the original as comparison evidence, and find
@@ -861,16 +991,32 @@ def historical_evidence(kg, selected, applicable, admission, confirmed=None, exc
         if covered and not found:
             lookup['이 연도 구간 표의 같은 주제 조항'] = '적용 여부를 원문이 정하지 않은 조항만 있음' if open_period else '없음'
             lookup['이 연도의 같은 주제 경과조치 효과'] = OPEN_VALUE
+            own_kinds = [r for r in directly_selected if not transition_span(kg, r)]   # [12-25] 앞 턴의 경과조치 조항을 함께 골랐어도(심층상담 규정 + 다른 연도의 해제 조항) 2026 규정은 이 학번의 기준이 아니다
+            kinds = {kg.nodes[r]['kind'] for r in own_kinds}   # [12-25 F309] 규정과 그 과목을 함께 고른 턴도('22학번인데 심층상담도 해야 하나요'에 '의무가 없습니다'·'1회 이상'으로 단정)
+            if not open_period and kinds & COHORT_KINDS and (kinds <= COHORT_KINDS or kinds <= COHORT_KINDS | {'과목'} and re.search(r'[가-힣]야\s*(?:하|되|돼|됩|할|함|한)|의무|필수|꼭|반드시|요구|횟수|없이|매\s*학기|졸업(?!\s*논문)|(?:요건|대상)(?:인|이)|몇\s*(?:번|회|개|과목)|한\s*번|\d\s*회|안\s*(?:들|해|하|받)', question)):   # '공업수학 권장 시점은?'처럼 의무를 묻지 않은 것은 그대로
+                lookup['이 학번 교육과정의 이 주제 요건'] = '이 자료에 없음(%d 교육과정의 기준은 이 학번의 기준이 아님)' % kg.curriculum['연도'] + (' — 이수해야 하는지, 몇 번·몇 학점인지 이 자료로는 알 수 없음' if '과목' in kinds else '')
         lookup['이 연도 구간의 같은 주제 조항'] = [transition_row(kg, t, matched[t]) for t in found]
         if open_period:
             lookup['적용 여부를 원문이 정하지 않은 같은 주제 조항'] = [transition_row(kg, t, None) for t in open_period]
         lookup['같은 주제를 다루는 다른 적용연도의 조항'] = [   # 적용되지 않음 표시는 scope_select(가)가 붙임
             transition_row(kg, t, None) for t in available if t in targeted and t not in matched and t not in open_period
         ]
+        # [12-24 P147] 고른 항목이 앞 턴의 다른 조항이어도(2008학번: Capstone 조항을 고른 채 이수학점을 물음) 이 학생의 학점 기준값은 늘 근거에 둔다
+        # (질문에 그 기준값의 단위 '학점'이 있을 때만 — 학점과 무관한 물음의 근거는 그대로)
+        # [12-25] 질문의 '학점'이 고른 조항 이름의 일부('현장실습 4학점 해제', 'MSC 30학점')면 상관없는 표가 섞인다 — 같은 주제 조항이 없거나, 질문이 그 행의 칸 이름(교양·전공필수·전공선택 등)을 말했을 때만
+        def named(t):
+            cols = [c for c in kg.nodes[t]['attrs'].get('values') or {}] + ['전공']
+            return any(re.search(r'(?<![가-힣])%s(?=$|[^가-힣]|(?:은|는|이|가|을|를|와|과|의|만|도|에|랑|이랑|하고|으로|로)(?![가-힣]))' % re.escape(c), question) for c in cols)
+        credit = [transition_row(kg, t, match) for t, match in matches if t not in targeted and kg.nodes[t]['attrs'].get('effect') == '소급 학점값' and '학점' in question and (not found or named(t))]
+        if credit: lookup['이 연도 구간의 소급 학점 행'] = credit
     else:
         lookup['이 연도 구간의 소급 학점 행'] = [
             transition_row(kg, t, match) for t, match in matches if kg.nodes[t]['attrs'].get('values')
         ]
+        # [12-24 P118·P125] 값 칸이 없는 조항(기 이수 교과목의 교양 인정, 기초·균형교양 의무 면제, 상한 초과분 인정, 학과지정 교과목 해제)도 이 학생의 경과조치다.
+        # 표 도입문은 아래 행들의 제목이라 뺀다.
+        rest = [transition_row(kg, t, match) for t, match in matches if not kg.nodes[t]['attrs'].get('values') and '도입문' not in str(kg.nodes[t]['attrs'].get('effect'))]
+        if rest: lookup['이 연도 구간의 그 밖의 경과조치'] = rest
     cited = [t for t in [*coverage, *available] if t in covered or t in targeted or (not targeted and t in matched)]
     return {
         '항목': '연도별 경과조치',
@@ -909,6 +1055,15 @@ def reach(kg, nid, depth):
 _SCORE_CELL = re.compile(r'\s*(\d+(?:\.\d+)?)\s*점?\s*(\([^0-9)]*\))?\s*')   # 점수 칸이 숫자 하나뿐인 행만 비교한다('Level 2: 65', '494(New TEPS: 264)' 같은 칸은 프로그램이 읽지 않음)
 
 
+def english_named(kg, text):
+    """[12-25] 고르기가 영어 시험 칸에 시험이 아닌 말('2012년 2월 졸업대상', '학과 교육목표2와 연계성 높음')을 적은 질문에 영어 면제 규정이 딸려 오던 것 —
+    표에 있는 시험 이름이 들었거나 '이름 + 점수' 꼴일 때만 그 표를 펼친다."""
+    letters = lambda s: re.sub(r'[^A-Z]+', '', str(s).upper())
+    rows = (kg.nodes.get(kg.slot_tables.get('english_test')) or {}).get('member_rows') or []
+    names = {letters(v) for r in rows for k, v in r['values'].items() if '명칭' in k} - {''}
+    return any(n in letters(text) for n in names) or bool(re.fullmatch(r'\s*[^\d\s]+(?:\s+[^\d\s]+)*\s*\d{2,}\s*점?\s*', str(text)))
+
+
 def english_compare(kg, text):
     """'TOEIC 750'처럼 받은 시험·점수를 원문 기준 행과 비교한다. 틀릴 수 없을 때만 계산한다(pv25, 독립 검토: 'TOEIC Speaking 140'을 TOEIC 700과 비교하던 것 등):
     받은 글이 '표의 시험 이름 하나 + 숫자 하나'이고, 그 이름의 행이 하나뿐이며, 그 행의 점수 칸이 숫자 하나일 때만. 그 밖에는 계산하지 않고 표(근거)만 준다."""
@@ -918,6 +1073,12 @@ def english_compare(kg, text):
     num = re.findall(r'\d+(?:\.\d+)?', text)
     key = norm(re.sub(r'\d+(?:\.\d+)?', ' ', text).replace('점', ' '))
     rows = [r for r in cond.get('member_rows') or [] if norm(next((v for k, v in r['values'].items() if '명칭' in k), '')) == key]
+    two = _two_scores(cond, norm)   # [12-25] 한 칸에 기준이 둘('494(New TEPS: 264)')이면 받은 점수를 그 이름의 기준과, 이름이 겹치면 둘 다와 비교한다
+    if len(num) == 1 and any(key == k for k, _n, _s in two):
+        near = [(n, s) for k, n, s in two if k == key or k.endswith(key)]
+        a = float(num[0])
+        return [{'영어 시험': n, '받은 점수': num[0], '표의 기준 점수': s, '비교': '기준 점수보다 높음' if a > float(s) else '기준 점수와 같음 (표에 이상·초과 표현은 없음)' if a == float(s) else '기준 점수보다 낮음',
+                 **({'어느 시험인지': '질문에 적힌 이름으로는 두 기준 가운데 어느 시험인지 정해지지 않음'} if len(near) > 1 else {})} for n, s in near]
     if len(rows) != 1 or len(num) != 1: return _grade_compare(cond, text, norm)
     cell = _SCORE_CELL.fullmatch(str(next((v for k, v in rows[0]['values'].items() if '점수' in k), '')))
     if not cell: return _grade_compare(cond, text, norm)
@@ -925,6 +1086,18 @@ def english_compare(kg, text):
     name = str(next((v for k, v in rows[0]['values'].items() if '명칭' in k), ''))
     return [{'영어 시험': name, '받은 점수': num[0], '표의 기준 점수': cell.group(1),
              '비교': '기준 점수보다 높음' if a > b else '기준 점수와 같음 (표에 이상·초과 표현은 없음)' if a == b else '기준 점수보다 낮음'}]
+
+
+_TWO_CELL = re.compile(r'\s*(\d+(?:\.\d+)?)\s*\(\s*([A-Za-z][A-Za-z \-]*?)\s*:\s*(\d+(?:\.\d+)?)\s*\)\s*')   # '494(New TEPS: 264)' — 앞은 표의 시험 이름, 괄호는 다른 판의 기준
+
+
+def _two_scores(cond, norm):
+    """한 칸에 기준이 둘인 행 → [(견줄 이름, 보일 이름, 기준 점수)…]."""
+    out = []
+    for r in cond.get('member_rows') or []:
+        name = str(next((v for k, v in r['values'].items() if '명칭' in k), '')); m = _TWO_CELL.fullmatch(str(next((v for k, v in r['values'].items() if '점수' in k), '')))
+        if m: out += [(norm(name), name, m.group(1)), (norm(m.group(2)), m.group(2), m.group(3))]
+    return out
 
 
 _GRADE_CELL = re.compile(r'\s*([A-Za-z][A-Za-z0-9]*)\s*(\([^)]*\))?\s*')   # 등급 칸('IM1(Intermediate Mid)')의 등급 글자

@@ -2,8 +2,8 @@
 
 - 모델에 보내는 요청·최종 답·최종 검사는 그대로다(서버는 이미 흘려받고 있었고, 받은 글을 여기로 넘기기만 한다).
 - 앞부분은 낱말이 끝난 곳(빈칸 앞)에서, 서식 기호(**, `)의 짝이 맞고 표가 끝난 곳까지만 낸다(화면 서식이 중간에 깨지지 않게).
-- 내기 전에 최종과 같은 검사(writer.check + answer_check.check)를 그 앞부분에 돌려, 답을 막는 문제(writer.WITHHOLD)가 하나라도 있으면
-  그 뒤로는 더 내지 않는다. 최종 답이 막히면 화면은 최종 응답(확인하지 못했다는 안내)으로 바뀐다.
+- 내기 전에 최종과 같은 검사(writer.check + answer_check.check)를 그 앞부분에 돌려, 답을 막는 문제(writer.WITHHOLD)가 있는 동안은
+  더 내지 않고 다음 낱말이 온 뒤 다시 본다. 최종 답이 막히면 화면은 최종 응답(확인하지 못했다는 안내)으로 바뀐다.
 """
 import re
 import time
@@ -43,14 +43,14 @@ UNIT = 'word'
 
 
 class Sink:
-    def __init__(self, budget, problems, withhold):
-        self.budget, self.problems, self.withhold = budget, problems, withhold
-        self.shown, self.stopped = 0, False
+    def __init__(self, budget, problems, withhold, extract=None):
+        self.budget, self.problems, self.withhold, self.extract = budget, problems, withhold, extract
+        self.shown, self.stopped = 0, False   # stopped는 쓰지 않음(기록 칸 이름만 유지)
 
     def __call__(self, text):
         if self.stopped:
             return
-        body = text.lstrip()
+        body = (self.extract(text) if self.extract else text).lstrip()   # [12-24] 두 칸으로 받을 때는 답 칸만
         end = cut(body)
         if end <= self.shown:
             return
@@ -59,21 +59,21 @@ class Sink:
             bad = [p for p in self.problems(head) if p.get('kind') in self.withhold]
         except Exception:      # 검사가 앞부분에서 실패하면 더 내지 않는다(최종 검사는 그대로 돈다)
             bad = [{'kind': 'PARTIAL_CHECK_ERROR'}]
-        if bad:
-            self.stopped = True
+        if bad:   # [12-24 검사층-8] '졸업 가능 여부는'의 앞부분처럼 다음 낱말이 와야 풀리는 것이 있어, 멈추지 않고 이 앞부분만 내지 않는다(진짜 문제면 뒤에도 계속 걸려 나가지 않음)
             self.budget.partial_stopped = True
             return
+        self.budget.partial_stopped = False
         self.shown = end
         self.budget.partial_text = head
         self.budget.partial_events.append((round(time.monotonic() - self.budget.started, 3), head))
 
 
-def attach(problems, withhold):
+def attach(problems, withhold, extract=None):
     """작성 호출 직전에 부른다. problems(앞부분) → 최종과 같은 검사의 문제 목록."""
     budget = CURRENT.get()
     if budget is None:
         return None
-    budget.text_sink = Sink(budget, problems, withhold)
+    budget.text_sink = Sink(budget, problems, withhold, extract)
     return budget
 
 

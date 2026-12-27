@@ -40,6 +40,7 @@ class SettingsTest(unittest.TestCase):
         self.assertFalse(example['service']['records'])
         self.assertEqual(example['service']['conversation_limit_turns'], 30)
         self.assertEqual(example['service']['turn_seconds'], 30)
+        self.assertEqual(example['service']['writing_grace_seconds'], 60)
 
 
 class ImportTest(unittest.TestCase):
