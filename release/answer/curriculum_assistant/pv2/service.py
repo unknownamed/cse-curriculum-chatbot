@@ -463,7 +463,7 @@ class Service:
             if grad_context.no_catalog(sel): catalog = None   # [12-22 P262 u 2] 본인 기록이면 전체목록표시 선택지를 열지 않음
             wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
         if route in ('LOOKUP', 'PERSONAL', 'CLARIFY'):
-            more = (said_courses.attach_more(self.kg, user, sel, [m['content'] for m in full if m['role'] == 'user'] + [utterance], student_state, grad_context.judged, asked_own) if grad else user) if grad_context._valid(student_state) else said_courses.attach(self.kg, user, sel, [m['content'] for m in full if m['role'] == 'user'] + [utterance], asked_own); more = said_courses.notice(self.kg, more, asked_own)   # [12-27 F585·F586]
+            more = (said_courses.attach_more(self.kg, user, sel, [m['content'] for m in full if m['role'] == 'user'] + [utterance], student_state, grad_context.judged, asked_own) if grad else user) if grad_context._valid(student_state) else said_courses.attach(self.kg, user, sel, [m['content'] for m in full if m['role'] == 'user'] + [utterance], asked_own); more = said_courses.notice(self.kg, more, asked_own, bool(grad_context._valid(student_state)))   # [12-27 F585·F586]
             if more is not user: user = more; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
         # [cons_20261125a P93·P105] 모든 칸(조회·숫자 비교·확정값)을 붙인 뒤에도 작성 입력 한도를 지킨다(답 자리 확보) — 한도 안이면 그대로
         if len(json.dumps(user, ensure_ascii=False).encode('utf-8')) > writer.NOTE_BUDGET_BYTES:
@@ -517,7 +517,9 @@ class Service:
         stream_detach(streaming)
         timings['write_seconds'] = round(time.perf_counter() - t, 3)
         withheld = [p for p in problems if p['kind'] in writer.WITHHOLD | grad_context.WITHHOLD]   # [g7] 내보내지 않는 문제만(나머지는 기록만)
-        if not withheld and grad: answer = grad_verdict.scope_line(answer, grad, self.kg, grad_context.target(sel))   # [12-25 F239]
+        if not withheld and grad and grad_context.target(sel) in (grad_context.OWN, grad_context.BOTH): answer = grad_verdict.actual_line(answer, grad, self.kg, asked_own)   # [12-27 F634]
+        if not withheld and grad: answer = grad_verdict.scope_line(answer, grad, self.kg, grad_context.target(sel))
+        if not withheld and grad and grad_context.target(sel) in (grad_context.OWN, grad_context.BOTH) and not said_courses.asked_before(student_state, [m['content'] for m in full if m['role'] == 'user'] + [utterance]): answer = grad_verdict.offer_line(answer, grad, self.kg)   # [12-25 F239]
         fallback = bool(withheld)
         fact_text = writer.fallback_text(user)   # 기록용(graph_fact_text) — 학생에게는 내보내지 않음
         status = {'LOOKUP': 'ANSWERED', 'NO_EVIDENCE': 'NO_EVIDENCE', 'PERSONAL': 'PERSONAL_JUDGMENT_NOT_PROVIDED',

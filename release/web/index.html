@@ -211,7 +211,7 @@ kbd{font:600 12px/1 ui-monospace,Consolas,monospace;border:1px solid #CBD2DC;bor
 .gj-table th{position:sticky;top:0;background:var(--brand-soft);color:var(--brand-ink);font-weight:600;font-size:12.5px;text-align:left;padding:7px 8px;white-space:nowrap}.gj-table td{border-top:1px solid var(--line);padding:6px 8px;vertical-align:top}.gj-edit td{padding:2px 4px}.gj-edit input{border:1px solid transparent;border-radius:5px;padding:4px 5px;font:inherit;background:transparent;width:100%;box-sizing:border-box;min-width:3em}.gj-edit input:hover{border-color:var(--line)}.gj-edit input:focus{border-color:var(--brand);background:#fff;outline:none}.gj-edit tr.edited td{background:#FFFBEA}
 .mono .gj-x{background:none;border:0;color:var(--faint);font-size:12px;padding:4px 6px}.mono .gj-x:hover{color:#B42318;background:#FEF3F2}
 .gj-row-tools{display:flex;align-items:center;gap:12px;margin-top:8px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.gj-verdict{border-radius:12px;padding:14px 16px;margin-bottom:12px;border:1px solid}.gj-verdict strong{font-size:17px}.gj-verdict p{margin:4px 0 0;font-size:13.5px}.gj-verdict.no{background:#FEF3F2;border-color:#FDA29B;color:#7A271A}.gj-verdict.unk{background:#F0F6FF;border-color:#B2CCFF;color:#1D3A6E}.gj-verdict.skip{background:#F5F5F5;border-color:#DDD;color:#444}
+.gj-verdict{border-radius:12px;padding:14px 16px;margin-bottom:12px;border:1px solid}.gj-verdict strong{font-size:17px}.gj-verdict p{margin:4px 0 0;font-size:13.5px}.gj-as26{margin-top:12px;min-height:44px}.gj-verdict.no{background:#FEF3F2;border-color:#FDA29B;color:#7A271A}.gj-verdict.unk{background:#F0F6FF;border-color:#B2CCFF;color:#1D3A6E}.gj-verdict.skip{background:#F5F5F5;border-color:#DDD;color:#444}
 .gj-table tr.r-no td{background:#FFFAFA}.gj-badge{display:inline-block;font-size:12px;font-weight:650;border-radius:999px;padding:2px 9px;white-space:nowrap}.gj-badge.ok{background:#E7F6EC;color:#14662E}.gj-badge.no{background:#FDE7E5;color:#B42318}.gj-badge.unk{background:#EEF2F7;color:#475467}.gj-table td small{display:block;color:var(--muted);font-size:12px;margin-top:3px;line-height:1.5}
 .gj-unsure{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:13.5px}.gj-unsure summary{cursor:pointer;font-weight:600}.gj-unsure ul{margin:8px 0 0;padding-left:1.2em;line-height:1.6}.gj-foot{font-size:12.5px;color:var(--faint);margin:8px 0 0}
 .gj-privacy{font-size:12px;color:var(--faint);border-top:1px solid var(--line);padding-top:10px;margin-top:16px}
@@ -1076,7 +1076,7 @@ document.getElementById('apply-upload').addEventListener('click',async()=>{const
 // These timings are nested observations; their sums are not an end-to-end time.
 function answerTimingView(wrap,payload,timing){
   const box=el('div',undefined,'reply-context');
-  const total=el('p',answerTimingText(payload));box.append(total);
+  const total=el('p',answerTimingText(payload,timing));box.append(total);
   const det=el('details');det.append(el('summary','단계별 시간'));box.append(det);
   det.addEventListener('toggle',()=>{if(!det.open||det.dataset.loaded)return;det.dataset.loaded='1';
     if(String(payload.answer_contract||'').startsWith('PV2_SELECT_EXPAND_WRITE')){pv2Timing(det,payload,timing);return;}
@@ -1159,9 +1159,11 @@ function judgeHint(reply,payload,state){reply.querySelector(':scope > .judge-hin
 function showTurn(user,reply){for(const r of messages.querySelectorAll('.message.assistant'))r.style.minHeight='';
   const c=getComputedStyle(messages),room=messages.clientHeight-user.offsetHeight-(parseFloat(c.rowGap)||0)-(parseFloat(c.paddingBottom)||0)-16;
   reply.style.minHeight=Math.max(0,room)+'px';messages.scrollTop=messages.scrollHeight;document.getElementById('latest').hidden=true;}
-function pv2Partial(reply,text){if(reply._partial===text)return;reply._partial=text;const bubble=reply.querySelector('.answer');if(!bubble)return;
+function pv2Partial(reply,text){if(reply._partial===text)return;reply._partial=text;reply._firstTextAt??=performance.now();const bubble=reply.querySelector('.answer');if(!bubble)return;
   clearInterval(reply._waitTick);reply._wait=null;pv2Fmt(bubble,text);const tail=el('div','답을 쓰고 있습니다…','pv2v-streaming');tail.setAttribute('role','status');bubble.append(tail);}
-function answerTimingText(payload){
+function answerTimingText(payload,timing){
+  const end=timing?.dom_ready_ms,first=timing?.first_text_ms??end;   // 글이 한 번에 나온 답은 시작과 완료가 같다
+  if(Number.isFinite(end)&&Number.isFinite(first)&&!timing.visibility_lost)return `답변 시작 ${(first/1000).toFixed(1)}초 · 완료 ${(end/1000).toFixed(1)}초${timing.queued?' (차례를 기다린 시간 포함)':''}`;
   const seconds=payload?.backend_seconds;
   return Number.isFinite(seconds)&&seconds>=0 ? `질문 처리시간 ${seconds.toFixed(2)}초` : '질문 처리시간 미측정';
 }
@@ -1681,7 +1683,7 @@ document.getElementById('form').addEventListener('submit',async event=>{
     physical_paint_confirmed:false,academic_success_implied:false,measurement_kind:'APPLICATION_REQUEST'};
   const recordStatus=(outcome)=>{if(observation.outcome)return;observation.outcome=outcome;observation.dom_ready_ms=performance.now()-submittedAt;observation.visibility_lost=visibilityLost||document.visibilityState!=='visible';storeRequestObservation(reply,observation);if(outcome==='USER_CANCELLED'||outcome==='CLIENT_TIMEOUT')saveConversation().catch(()=>{});};
   reply._recordRequestStop=recordStatus;
-  let polling=false;const poll=setInterval(async()=>{if(polling||queryController!==controller)return;polling=true;try{const response=await fetch('/api/request/'+requestId,{signal:controller.signal});if(response.ok&&queryController===controller){const progress=await response.json();observation.last_progress=progress;const stages={INPUT:'질문 확인',S:'원문 범위 확인',P:'입력 해석',M:'의미 해석',FULL:'원문과 입력 대조',GRAPH_AND_RULES:'그래프 조회·규칙 계산',VERIFY:'결과 검증',SEMANTIC_QUERY:'질문 이해',ANSWER_COMPOSITION:'답 쓰기'};if(reply._pending){if(progress.partial_text)pv2Partial(reply,progress.partial_text);else if(!reply._partial)pv2WaitUpdate(reply,progress);}document.getElementById('request-status').textContent=progress.stage==='QUEUED'?`다른 사용자의 질문에 답하는 중입니다 · 앞에 ${progress.queue_ahead}건 · 약 ${Math.ceil(progress.estimated_wait_seconds||1)}초 뒤 답변을 시작합니다 (대기 ${progress.elapsed_seconds.toFixed(0)}초째)`:`${stages[progress.stage]||'처리 중'} · ${progress.elapsed_seconds.toFixed(1)}초 / ${progress.budget_seconds}초 · 모델 ${progress.model_call_count}회`;}}catch{}finally{polling=false;}},300);
+  let polling=false;const poll=setInterval(async()=>{if(polling||queryController!==controller)return;polling=true;try{const response=await fetch('/api/request/'+requestId,{signal:controller.signal});if(response.ok&&queryController===controller){const progress=await response.json();observation.last_progress=progress;if(progress.stage==='QUEUED')reply._queued=true;const stages={INPUT:'질문 확인',S:'원문 범위 확인',P:'입력 해석',M:'의미 해석',FULL:'원문과 입력 대조',GRAPH_AND_RULES:'그래프 조회·규칙 계산',VERIFY:'결과 검증',SEMANTIC_QUERY:'질문 이해',ANSWER_COMPOSITION:'답 쓰기'};if(reply._pending){if(progress.partial_text)pv2Partial(reply,progress.partial_text);else if(!reply._partial)pv2WaitUpdate(reply,progress);}document.getElementById('request-status').textContent=progress.stage==='QUEUED'?`다른 사용자의 질문에 답하는 중입니다 · 앞에 ${progress.queue_ahead}건 · 약 ${Math.ceil(progress.estimated_wait_seconds||1)}초 뒤 답변을 시작합니다 (대기 ${progress.elapsed_seconds.toFixed(0)}초째)`:`${stages[progress.stage]||'처리 중'} · ${progress.elapsed_seconds.toFixed(1)}초 / ${progress.budget_seconds}초 · 모델 ${progress.model_call_count}회`;}}catch{}finally{polling=false;}},300);
   const clientDeadline=setTimeout(()=>{if(queryController===controller)cancelPendingQuery('CLIENT_TIMEOUT');},155000);
   try{
     await saveConversation();if(!session.queryCurrent(token))return;
@@ -1718,7 +1720,7 @@ document.getElementById('form').addEventListener('submit',async event=>{
     reply.append(el('p',`${snapshot.decision?.intent==='WHAT_IF'?'가상 이수 결과 · 실제 이수정보는 변경하지 않았습니다. · ':''}${token.state?(token.state.contract==='GRAD_STATE_V1'?'이 대화에 넣은 이수 내역을 참고한 답':'답변 당시 학생 상태 '+(token.state.student_state_id||'ID 미확인')):''}${snapshot.authority?.ruleset?' · RuleSet v'+snapshot.authority.ruleset.ruleset_version:''}`,'reply-context'));
     const technicalFailure=!!snapshot.failure_code||snapshot.model_failure_fallback===true||!!(snapshot.request_metrics?.status&&snapshot.request_metrics.status!=='COMPLETED');
     const timing=!recovered&&!technicalFailure&&snapshot.answer_text&&snapshot.request_metrics?.status==='COMPLETED'?
-      {contract:'SUBMIT_TO_ANSWER_V2',post_started_ms:postStartedMs,response_received_ms:responseReceivedMs,dom_ready_ms:null,total_ms:null,visibility_lost:visibilityLost}:null;
+      {contract:'SUBMIT_TO_ANSWER_V2',post_started_ms:postStartedMs,response_received_ms:responseReceivedMs,first_text_ms:reply._firstTextAt?reply._firstTextAt-submittedAt:null,queued:!!reply._queued,dom_ready_ms:null,total_ms:null,visibility_lost:visibilityLost}:null;
     const timingLabel=answerTimingView(reply,snapshot,timing);
     if(token.clarification)confirmedConditions.push({question:session.copy(token.clarification),user_message_id:userMessage.dataset.messageId,answer_text:text,status:snapshot.clarification_resolution?(snapshot.clarification?'FURTHER_QUESTION_PENDING':snapshot.clarification_resolution.status==='ANSWERED'?'MEANING_REVIEWED':'REPLY_NOT_CONFIRMED'):snapshot.decision?'EXECUTED_AFTER_REVIEW':'REPLY_RECORDED_NOT_CONFIRMED',decision_id:snapshot.decision?.decision_id||null});
     detailView(reply,snapshot,token.state||{});
@@ -1726,7 +1728,7 @@ document.getElementById('form').addEventListener('submit',async event=>{
     if(timing){
       timing.dom_ready_ms=performance.now()-submittedAt;
       reply._archive.browser_timing=timing;
-      timingLabel.textContent=answerTimingText(snapshot);
+      timingLabel.textContent=answerTimingText(snapshot,timing);
     }
     if(technicalFailure){session.finishQuery(token);return;}
     await new Promise(resolve=>{finishFrames=resolve;if(visibilityLost){resolve();return;}
@@ -1735,7 +1737,7 @@ document.getElementById('form').addEventListener('submit',async event=>{
     if(timing){
       timing.visibility_lost=visibilityLost||document.visibilityState!=='visible';
       if(!timing.visibility_lost)timing.total_ms=performance.now()-submittedAt;
-      timingLabel.textContent=answerTimingText(snapshot);
+      timingLabel.textContent=answerTimingText(snapshot,timing);
     }
     session.finishQuery(token,snapshot.interpretation?.context);
   }catch(error){if(session.queryCurrent(token)){reply._deliveryUncertain=queryPosted&&error.name!=='AbortError';if(queryPosted)waitForQueryReady();reply.querySelector('.answer').textContent=error.name==='AbortError'?'요청을 취소했습니다.':reply._deliveryUncertain?'연결이 끊겨 응답을 받지 못했습니다. 연결이 복구되면 서버에 저장된 답을 확인합니다.':'질문을 전송하기 전에 연결이 끊겼습니다.';recordStatus(error.name==='AbortError'?'USER_CANCELLED':'NETWORK_ERROR');session.finishQuery(token);}}
@@ -1752,7 +1754,7 @@ initializeConversations();
 (()=>{
 const $=id=>document.getElementById(id);
 const panel=$('grad-panel');
-let parsed=null,judged=null,jolup=null;
+let parsed=null,judged=null,jolup=null,as26=false;
 const RESULT_CLASS={'충족':'ok','부족':'no','확인하지 못함':'unk'};
 function msg(id,text,kind){const box=$(id);box.textContent=text||'';box.className='gj-msg'+(kind?' '+kind:'');if(kind==='err')box.scrollIntoView({block:'center'});}
 function step(n){[1,2,3].forEach(i=>{$('gj-step'+i).hidden=i!==n;document.querySelectorAll('.gj-bar li')[i-1].className=i<n?'done':i===n?'on':'';});panel.querySelector('.panel-body').scrollTop=0;}
@@ -1789,7 +1791,7 @@ $('gj-read').addEventListener('click',async()=>{
       
       return msg('gj-msg1',why+" PC 크롬에서 와글 '출력(본문)' → 대상 'PDF로 저장'으로 다시 만들어 주세요.",'err');
     }
-    parsed=res.transcript;jolup=res.jolup||null;msg('gj-msg1','');renderParsed(res);step(2);
+    parsed=res.transcript;jolup=res.jolup||null;as26=false;msg('gj-msg1','');renderParsed(res);step(2);
   }catch(e){msg('gj-msg1','읽지 못했습니다: '+e.message,'err');}finally{$('gj-read').disabled=false;}
 });
 const COLS=[['년도',4],['학기',4],['이수구분',14],['학수번호',8],['과목명',18],['학점',3],['성적',3]];
@@ -1838,10 +1840,11 @@ $('gj-add').addEventListener('click',()=>{const row={'년도':null,'학기':'','
 $('gj-back1').addEventListener('click',()=>step(1));
 $('gj-judge').addEventListener('click',async()=>{
   msg('gj-msg2','판정하는 중입니다…');$('gj-judge').disabled=true;
-  try{const r=await api('/api/grad/judge',{transcript:parsed,jolup});judged=r.judgment;drawSum({transcript:parsed,check:judged['읽기 확인'],notices:r.notices});renderJudged($('gj-result'),judged,r.notices);msg('gj-msg2','');step(3);}
+  try{const r=await api('/api/grad/judge',{transcript:parsed,jolup});judged=r.judgment;as26=false;drawSum({transcript:parsed,check:judged['읽기 확인'],notices:r.notices});renderJudged($('gj-result'),judged,r.notices);msg('gj-msg2','');step(3);}
   catch(e){msg('gj-msg2','판정하지 못했습니다: '+e.message,'err');}finally{$('gj-judge').disabled=false;}
 });
 $('gj-back2').addEventListener('click',()=>step(2));
+const judge26=base=>api('/api/grad/judge',{transcript:{...parsed,admission_year:base},jolup:jolup?{...jolup,...(jolup['입학년도']?{'입학년도':base}:{}),...(jolup['적용년도']?{'적용년도':base}:{})}:null});
 function renderJudged(box,j,notices){
   box.replaceChildren();
   const checks=(notices||[]).filter(n=>n['종류']==='확인');
@@ -1855,6 +1858,14 @@ function renderJudged(box,j,notices){
   else if(j['결론']==='부족한 요건 있음'){const n=j['요건별'].filter(r=>r['결과']==='부족').length;sub.textContent=`부족한 요건 ${n}개 · 인정 학점 ${j['학점 합계']['인정 학점']}학점`;}
   else sub.textContent='다만 원문·학사담당자 답으로 확인할 수 없는 요건이 남아 있어 졸업 가능 여부는 정하지 않았습니다.';
   head.append(sub);
+  const R=j['범위']||{},base=R['기준 학번'],why=R['판정하지 않는 이유']||[];   // 이전 학번이라서만 판정하지 않는 성적표: 원하면 2026 기준으로 계산해 본다
+  if(j['결론']==='판정하지 않음'&&R['입학연도']&&base&&R['입학연도']<base&&why.length&&why.every(x=>/^(\d{4}학번 — |적용 교육과정이 )/.test(x))){
+    sub.textContent=`졸업 요건 판정은 ${base}학번 기준으로만 합니다. 원하시면 ${R['입학연도']}학번 성적표도 ${base}학번 기준으로 계산해 볼 수 있습니다.`;
+    const go=Object.assign(document.createElement('button'),{type:'button',className:'gj-as26',textContent:`${base}학번 기준으로 계산해 보기`});
+    go.addEventListener('click',async()=>{go.disabled=true;try{const r=await judge26(base);judged=r.judgment;as26=true;renderJudged(box,judged,r.notices);panel.querySelector('.panel-body').scrollTop=0;}catch(e){go.disabled=false;toastText('계산하지 못했습니다: '+e.message);}});
+    head.append(go);
+  }
+  if(as26&&parsed)head.append(Object.assign(document.createElement('p'),{className:'gj-real',textContent:`${base}학번 기준으로 계산해 본 결과입니다. ${parsed.admission_year}학번에게 실제로 적용되는 기준은 다를 수 있습니다.`}));
   const short=(j['요건별']||[]).filter(r=>r['결과']==='부족');
   if(short.length){const ul=document.createElement('ul');ul.className='gj-short';short.forEach(r=>{const li=document.createElement('li');li.append(Object.assign(document.createElement('b'),{textContent:r['요건']}),' — '+([r['부족']?`${r['부족']}학점 부족`:'',r['빠진 과목']?.length?'빠진 과목 '+r['빠진 과목'].join(', '):'',r['빠진 영역']?.length?'빠진 영역 '+r['빠진 영역'].join(', '):''].filter(Boolean).join(' · ')||r['기준']));if(r['설명'])li.append(Object.assign(document.createElement('small'),{textContent:' '+r['설명']}));ul.append(li);});head.append(ul);
     const more=j['모든 요건을 채우는 데 더 들어야 할 학점']||{},a=more['최소'],b=more['넘긴 학점이 잔여학점에 들어간다면'];   // [12-24 성적표계산-8] 지금까지 딴 학점에서 셈
@@ -1878,11 +1889,11 @@ function renderJudged(box,j,notices){
   box.append(Object.assign(document.createElement('p'),{className:'gj-foot',textContent:'기준: 2026학년도 컴퓨터공학과 교육과정(원문)과 학사담당자 답변. 행에 마우스를 올리면 근거 위치가 보입니다. 넣은 이수 내역이 맞다는 전제의 결과입니다.'}));
 }
 $('gj-apply').addEventListener('click',async()=>{
-  const state={contract:'GRAD_STATE_V1',transcript:{department:parsed.department,admission_year:parsed.admission_year,courses:parsed.courses,wagle_summary:parsed.wagle_summary||{},...(parsed['학생이 적은 칸']?.length?{'학생이 적은 칸':parsed['학생이 적은 칸']}:{})},jolup};
+  const state={contract:'GRAD_STATE_V1',transcript:{department:parsed.department,admission_year:parsed.admission_year,courses:parsed.courses,wagle_summary:parsed.wagle_summary||{},...(as26?{'2026 기준으로 계산':true}:{}),...(parsed['학생이 적은 칸']?.length?{'학생이 적은 칸':parsed['학생이 적은 칸']}:{})},jolup};
   if(!await applyStudent(state))return;
   try{await saveConversation();}catch{}
   panel.close();gradChip();
-  question.value='내 이수 내역으로 졸업 요건 충족 여부를 알려 줘';question.dispatchEvent(new Event('input',{bubbles:true}));$('form').requestSubmit();
+  question.value=as26?'2026학번 기준으로 내 졸업 요건 충족 여부를 계산해 줘':'내 이수 내역으로 졸업 요건 충족 여부를 알려 줘';question.dispatchEvent(new Event('input',{bubbles:true}));$('form').requestSubmit();
 });
 /* [12-22 P262 w] 답 아래 '내 기록': 서버가 준 값(payload.grad_record)만 표로. 답 글(.answer)과 다음 질문의 앞 대화에는 들어가지 않는다. */
 window.gjRecord=(host,payload)=>{
@@ -1910,11 +1921,11 @@ window.gjRecord=(host,payload)=>{
   const answer=host.querySelector('.answer');answer?answer.after(box):host.append(box);
 };
 function gradState(){const s=session.applied;return s&&s.contract==='GRAD_STATE_V1'?s:null;}
-function gradChip(){const s=gradState(),chip=$('gj-chip'),other=!!window.__curriculumOther;$('grad-open').hidden=other;document.querySelectorAll('.gj-starter').forEach(b=>b.hidden=other);chip.hidden=!s;if(s&&other)$('gj-chip-text').textContent='이수 내역은 이 교육과정 질문에 쓰지 않습니다(2026학번 컴퓨터공학과 단일전공만 판정)';else if(s)$('gj-chip-text').textContent=`이수 내역 적용 중 · ${s.transcript.admission_year?s.transcript.admission_year+'학번':'학번 미확인'} · ${s.transcript.courses.length}과목`;}
+function gradChip(){const s=gradState(),chip=$('gj-chip'),other=!!window.__curriculumOther;$('grad-open').hidden=other;document.querySelectorAll('.gj-starter').forEach(b=>b.hidden=other);chip.hidden=!s;if(s&&other)$('gj-chip-text').textContent='이수 내역은 이 교육과정 질문에 쓰지 않습니다(2026학번 컴퓨터공학과 단일전공만 판정)';else if(s)$('gj-chip-text').textContent=`이수 내역 적용 중 · ${s.transcript.admission_year?s.transcript.admission_year+'학번':'학번 미확인'} · ${s.transcript.courses.length}과목${s.transcript['2026 기준으로 계산']?' · 2026 기준으로 계산':''}`;}
 window.gradChip=gradChip;
 const _apply=session.apply.bind(session);session.apply=s=>{_apply(s);queueMicrotask(gradChip);};
 $('gj-chip-view').addEventListener('click',async()=>{const s=gradState();if(!s)return;parsed=JSON.parse(JSON.stringify(s.transcript));jolup=s.jolup;
-  try{const r=await api('/api/grad/judge',{transcript:parsed,jolup});judged=r.judgment;renderParsed({transcript:parsed,check:judged['읽기 확인'],notices:r.notices});renderJudged($('gj-result'),judged,r.notices);$('gj-apply').textContent='고친 내용으로 다시 적용';panel.showModal();step(3);}catch(e){toastText('결과를 불러오지 못했습니다: '+e.message);}});
+  try{let r=await api('/api/grad/judge',{transcript:parsed,jolup});as26=parsed['2026 기준으로 계산']===true&&r.judgment['결론']==='판정하지 않음';if(as26)r=await judge26(r.judgment['범위']['기준 학번']);judged=r.judgment;renderParsed({transcript:parsed,check:judged['읽기 확인'],notices:r.notices});renderJudged($('gj-result'),judged,r.notices);$('gj-apply').textContent='고친 내용으로 다시 적용';panel.showModal();step(3);}catch(e){toastText('결과를 불러오지 못했습니다: '+e.message);}});
 $('gj-chip-clear').addEventListener('click',async()=>{if(!await askConfirmation('이 대화에서 넣은 이수 내역을 뺍니다. 이후 질문에는 이수 내역을 쓰지 않습니다. 이미 받은 답은 그대로 남습니다.'))return;if(session.clarification)await conversations.cancelClarification();cancelPendingQuery();session.apply(null);studentScopeNeedsReview=false;updateStudentView();try{await saveConversation();}catch{}gradChip();});
 function toastText(t){const b=$('toast');if(!b)return;b.textContent=t;b.hidden=false;setTimeout(()=>b.hidden=true,3500);}
 function openPanel(){parsed=null;judged=null;$('gj-file').value='';$('gj-text').value='';$('gj-jolup').value='';setFile(null);$('gj-apply').innerHTML='<span class="on-wide">이 대화에 </span>적용하고 설명 듣기';step(1);msg('gj-msg1','');panel.showModal();}

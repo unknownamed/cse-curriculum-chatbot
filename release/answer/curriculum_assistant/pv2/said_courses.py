@@ -182,7 +182,14 @@ def compute(kg, names, asked):
 NOTICE = '계산 기준 안내'
 _NEW = r'(?:(?:(?<!\d)(?:20)?26\s*(?:학번|학년도|년도|년)?|올해|금년|이번\s*(?:년도|연도)|최신|새로운|새)\s*(?:신입생(?:들)?|입학생(?:들)?)?\s*(?:거|꺼|것)?\s*(?:의\s*)?(?:(?:교육|교과)\s*과정|졸업\s*(?:요건|기준)|요건|기준)\s*(?:기준)?|(?:(?:20)?26\s*(?:학번|학년도|년도)?|올해|최신)\s*(?:거|꺼|것|걸|껄))\s*(?:으로|로|대로|에\s*맞춰서?|에\s*맞게)'
 _AS26 = r'(?<!\d)(?:20)?26\s*(?:학번|학년도|년도|년)?\s*(?:(?:교육|교과)\s*과정|졸업\s*(?:요건|기준)|요건)?\s*(?:기준)?\s*이?라(?:고)?\s*(?:치|가정하|생각하)(?:고|면)'      # '26 기준이라고 치고'
-_ASK26 = re.compile(_AS26 + '|' + _NEW + r'(?:(?!적용|졸업할|바뀌|갈아|변경|옮|따라야|선택할|신청)[^.!?\n]){0,20}?(?:계산|봐\s*(?:줘|주|도|봐)|보면|치면|따지면|따졌|따져|비교|판정|다시|해\s*(?:줘|주세|봐))')
+# [12-27 F634] '2026학번으로 치고 판정해달라'·'26으로 가정하고'·'2026학번 기준 판정'·'2026학번이었으면 졸업 돼?' — 학번 자체를 바꿔 셈해 달라는 말(적용·변경이 되는지를 물은 말은 뺌)
+_Y26 = r'(?:(?<!\d)(?:20)?26\s*(?:학번|학년도|년도|년)?(?:\s*(?:신입생|입학생|학생))?)'
+_DO = r'(?:판정|계산|셈|비교|따져|확인|체크|돌려|봐\s*(?:줘|주|도|봐)|해\s*(?:줘|주세|주라|달|봐))'
+_AS_COHORT = (_Y26 + r'\s*(?:(?:교육|교과)\s*과정|(?:졸업\s*)?(?:요건|기준))?\s*(?:인\s*(?:걸|거|것)(?:으)?로|이?라고|이?라|으로|로)\s*(?:그냥\s*|한번\s*|좀\s*)?(?:쳐|치|친|가정|간주|생각|여기|여겨|놓고|두고|하고|해서|바꿔\s*(?:서\s*)?(?:계산|판정|봐))'
+              r'|' + _Y26 + r'\s*(?:으로|로)\s*(?:(?:그냥|한번|좀|다시|내|제|졸업\s*(?:요건|판정|여부)|요건|성적표|충족\s*여부)\S{0,2}\s*){0,3}' + _DO +
+              r'|' + _Y26 + r'\s*(?:(?:교육|교과)\s*과정|(?:졸업\s*)?(?:요건|기준))\s*(?:기준\s*)?(?:(?:그냥|한번|좀|다시|내|제|졸업\s*(?:요건|판정|여부)|성적표|충족\s*여부)\S{0,2}\s*){0,3}(?:판정|계산|셈|비교|따져|돌려|봐\s*(?:줘|주)|해\s*(?:줘|주세|주라|달))'
+              r'|' + _Y26 + r'(?:이었으면|이었다면|이였으면|이였다면|였으면|였다면|이면|이라면|이라\s*(?:하|치)면|면)(?=[^.!?\n]*(?:졸업|요건|부족|모자|남[았는아은]|충족|채[웠운우]|판정|계산))')
+_ASK26 = re.compile(_AS26 + '|' + _AS_COHORT + '|' + _NEW + r'(?:(?!적용|졸업할|바뀌|갈아|변경|옮|따라야|선택할|신청)[^.!?\n]){0,20}?(?:계산|봐\s*(?:줘|주|도|봐)|보면|치면|따지면|따졌|따져|비교|판정|다시|해\s*(?:줘|주세|봐))')
 _MAY_ASK = re.compile(r'(?:보면|봐도|따지면|치면|하면|계산하면|비교하면)\s*(?:되|돼|맞|괜찮)(?!\s*(?:게|도록))|(?:계산|판정|비교)?해도\s*(?:되|돼|괜찮)|(?:계산|판정)(?:이|을)?\s*(?:되나|되는|돼요|하나요|받)|하는\s*(?:게|거|건가)\s*(?:맞|예|가|야)?|(?:해|봐)야\s*(?:하|해|되|돼)|주는\s*(?:거|건)|바뀌')   # '26 기준으로 보면 되는 거야?' — 그 기준이 적용되는지 묻는 말
 _STILL = re.compile(r'부족|모자|모잘|모질|130|남[았은]|채[웠우워]|졸업(?!\s*(?:논문|요건\s*어떻|인증|시험))|충족|더\s*(?:들|이수|필요)|뭐가\s*(?:없|빠)')
 _GIVES = re.compile(r'\d+\s*학점\s*(?:더\s*|도\s*)?(?:있|추가)(?!나|냐|니|는지|어요?\s*\?)|^\s*(?:응|네|넵|ㅇㅇ|웅)(?![가-힣])|\d+\s*(?:학점)?\s*(?:이요|이에요|이야|요)(?![가-힣])|(?:들었|이수했|수강했|땄)(?!는지|나|냐|니|을|으면|다면|던)(?![^.!?\n]{0,6}\?)')      # '운영체제랑 알고리즘은 들었어요'(묻는 말은 빼고)
@@ -203,13 +210,46 @@ def asks_current(turns):
     return False
 
 
+_BACK = re.compile(r'(?:내|제|원래|본인)\s*(?:학번|기준|교육\s*과정)(?:\s*(?:기준|교육\s*과정))?\S{0,2}\s*(?:으로|로)|원래대로|(?<!\d)(?:20)?26\s*(?:학번|년도?|학년도)?\s*말고')      # 본인 학번 기준으로 되돌려 달라는 말
+
+
+def keeps_current(turns):
+    """[12-27 F634] 성적표 대화: 앞에서 청한 것이 이번에도 이어지는가 — 물리거나(내 학번 기준·2026 말고) 본인에게 적용되는 기준·경과조치를 물은 말이면 아님."""
+    turns = [str(x or '') for x in turns]; now = turns[-1] if turns else ''
+    if asks_current(turns): return True
+    if _ASK26.search(now) or _NOT26.search(now) or _OWN_BACK.search(now) or _OLD.search(now) or _OTHER.search(now) or re.search(r'교육\s*과정|경과|소급|친구|선배|후배', now): return False
+    for t in reversed(turns[:-1]):
+        if _NOT26.search(t) or _BACK.search(t) and not _ASK26.search(t): return False
+        if _ASK26.search(t) and not _OTHER.search(t) and not (_MAY_ASK.search(t) and not re.search(r'안\s*(?:되|돼)', t)): return True
+    return False
+
+
+def asked_before(state, turns):
+    """[12-27 F634] 이 대화에서 이미 자료 연도 기준 계산을 청했거나 물렸으면 다시 권하지 않는다."""
+    return ((state or {}).get('transcript') or {}).get(FLAG) is True or any(_ASK26.search(str(t)) or _NOT26.search(str(t)) or _BACK.search(str(t)) for t in turns)
+
+
+def by_button(state, turns):
+    """화면에서 '2026 기준으로 계산'을 누르고 넣은 성적표. 이번 말이 본인 학번의 기준을 묻거나 물렸으면 아님."""
+    if state['transcript'].get(FLAG) is not True: return False
+    now = str((turns or [''])[-1] or '')
+    if _ASK26.search(now): return True
+    if _NOT26.search(now) or _OWN_BACK.search(now) or _OLD.search(now) or _OTHER.search(now) or re.search(r'경과|소급', now): return False
+    back = next((k for k, t in enumerate(reversed(turns[:-1])) if _NOT26.search(str(t)) or _BACK.search(str(t))), None)
+    again = next((k for k, t in enumerate(reversed(turns[:-1])) if _ASK26.search(str(t))), None)
+    return back is None or again is not None and again < back
+
+
+FLAG = '2026 기준으로 계산'
+
+
 def as_current_state(kg, state, turns):
     """성적표 대화 → (셈에 쓸 성적표, 원래 학번 또는 None). 학번만 바꾼 사본이고 받은 성적표는 그대로 둔다."""
     if not isinstance(state, dict) or not isinstance(state.get('transcript'), dict): return state, None
     year, own = kg.curriculum['연도'], state['transcript'].get('admission_year')
-    if type(own) is not int or own == year or not asks_current(turns): return state, None
+    if type(own) is not int or own >= int(year) or not (by_button(state, turns) or keeps_current(turns)): return state, None
     out = dict(state, transcript=dict(state['transcript'], admission_year=year)); j = state.get('jolup')
-    if isinstance(j, dict) and j.get('입학년도'): out['jolup'] = dict(j, 입학년도=year)
+    if isinstance(j, dict): out['jolup'] = dict(j, **{k: year for k in ('입학년도', '적용년도') if j.get(k)})      # [F634] 적용년도가 남아 '적용 교육과정이 2022학년도'로 멈추던 것
     return out, own
 
 
@@ -230,7 +270,8 @@ def restore(sel):
     return sel
 
 
-def notice(kg, note, own):
+def notice(kg, note, own, transcript=False):
+    if transcript and own and not _ASK26.search(str(note.get('질문') or '')): return note   # [12-27 F634]
     if own and not any(k in note for k in ('이수 내역', '프로그램이 확정한 값', '말씀하신 과목 기준 계산')):   # 아직 셈할 학점·과목을 받지 못함
         y = kg.curriculum['연도']
         return dict(note, **{'질문 풀이': '학생(%s학번)은 이 챗봇이 %s 교육과정 기준으로 견주는 계산을 해 줄 수 있는지 묻는다. %s 교육과정이 본인에게 적용되는지를 묻는 말이 아니다. 답은 "해 줄 수 있다"이다' % (own, y, y),

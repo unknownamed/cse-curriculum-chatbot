@@ -466,10 +466,28 @@ def scope_line(text, grad, kg, t):
     return text.rstrip() + '\n\n이 챗봇은 %s 단일전공 학생의 졸업 요건만 판정합니다. 위 숫자는 넣으신 이수 내역이 요건을 채웠는지 판정한 것이 아닙니다.' % ('%s학번 %s' % (kg.curriculum['연도'], kg.curriculum['학과']))
 
 
+def only_year(result):
+    """[12-27 F634] 판정하지 않는 까닭이 이전 학번이라는 것뿐인가(학과·편입·전과·다전공이 아님)."""
+    sc = (result or {}).get('범위') or {}; why = sc.get('판정하지 않는 이유') or []
+    return bool(why) and type(sc.get('입학연도')) is int and type(sc.get('기준 학번')) is int and sc['입학연도'] < sc['기준 학번'] and all(re.match(r'\d{4}학번 — |적용 교육과정이 ', str(x)) for x in why)
+
+
+def actual_line(text, grad, kg, own):
+    """[12-27 F634] 학생이 청해서 자료 연도 기준으로 계산한 답에 '실제 적용 기준은 다를 수 있다'가 빠졌으면 한 줄 덧붙인다(사용자 결정 12-27, 학사 사실이 아닌 안내 문장)."""
+    if not text or not own or not grad or not re.search(r'충족|부족|남[았는은습]|기준|더\s*(?:들|이수|필요)|졸업|채[웠우워]', text) or grad[0].get('결론') == '판정하지 않음' or re.search(r'다를\s*수|다릅니다|%s\s*학번' % own, text): return text
+    return text.rstrip() + '\n\n%s 교육과정 기준으로 계산한 값이며, %s학번에게 실제로 적용되는 기준은 다를 수 있습니다.' % (kg.curriculum['연도'], own)
+
+
+def offer_line(text, grad, kg):
+    """[12-27 F634] 이전 학번이라 판정하지 않는다고 답했으면, 원하면 자료 연도 기준으로 계산해 준다고 한 줄 알린다(안내 문장)."""
+    if not text or not grad or grad[0].get('결론') != '판정하지 않음' or not only_year(grad[0]) or not re.search(r'판정하지|판정할\s*수\s*없|견주지|단일전공 학생의 졸업 요건만 판정', text) or re.search(r'기준으로\s*(?:계산|판정)해\s*(?:줘|달라)', text): return text
+    return text.rstrip() + '\n\n원하시면 "%s 기준으로 계산해 줘"라고 말씀해 주세요. 그 기준으로 계산해 드립니다.' % kg.curriculum['연도']
+
+
 def notice(withheld, grad, kg):
     """판정하지 않는 이수 내역이라 막은 답이면, 값이 안 맞았다는 안내 대신 서비스 범위와 엔진의 이유를 알린다(학사 사실이 아닌 안내 문장)."""
     if not withheld or not grad or grad[0].get('결론') != '판정하지 않음' or any(p.get('kind') not in (UNJUDGED, BEYOND) for p in withheld): return None
     sc = grad[0].get('범위') or {}; why = sc.get('판정하지 않는 이유') or sc.get('확인하지 못한 전제') or []
     why = ' / '.join(str(x) for x in ([why] if isinstance(why, str) else why))
-    return ('넣으신 이수 내역은 졸업 요건의 충족·부족을 판정하지 않습니다%s. 들은 과목과 학점, %s의 기준은 따로 물어보시면 알려 드립니다.'
-            % (' (%s)' % why if why else '', kg.curriculum['이름']))
+    return ('넣으신 이수 내역은 졸업 요건의 충족·부족을 판정하지 않습니다%s. %s들은 과목과 학점, %s의 기준은 따로 물어보시면 알려 드립니다.'
+            % (' (%s)' % why if why else '', '"%s 기준으로 계산해 줘"라고 하시면 그 기준으로 계산해 드립니다. ' % kg.curriculum['연도'] if only_year(grad[0]) else '', kg.curriculum['이름']))
