@@ -64,7 +64,7 @@
   "answer/curriculum_assistant/pv2/selection.py": "874fecf17c360c730cfa4d59609051ed21a20257df46fb46c22e9fe5fa86f790",
   "answer/curriculum_assistant/pv2/selection_empty.py": "dee64843d65d6ebd153b205d98481b6352644153b18d1208e22020e3c16627eb",
   "answer/curriculum_assistant/pv2/selection_steps.py": "1f481e493b68f3b79425369f8c5dbbfdb421523630a7a78520ca18b3300c3011",
-  "answer/curriculum_assistant/pv2/service.py": "9c98d33c1c1d4f1c45b0acf53ddd9ab8b6f0fcd9177d9ece64232c706111dae6",
+  "answer/curriculum_assistant/pv2/service.py": "bbef1ce0956ca23cb9ad3f7f2d64af9bcbe021c3cdeb27ee7a3e980067363c9c",
   "answer/curriculum_assistant/pv2/short_names.py": "24fc2cefc4f671b49aeb9a0cc59cfde219edc62a4bd9fca0ef90450c7cd27d4c",
   "answer/curriculum_assistant/pv2/student_conditions.py": "d16877909888a1cbd042c4200f363f6d98ddebf16d7f2d941e4d322e1773b9e0",
   "answer/curriculum_assistant/pv2/table_groups.py": "03156927cce75b6cd01e3472cee363575d35128a2c99a2aca2423d0d804c1e4d",
@@ -81,5 +81,6 @@
   "web/index.html": "787ba842db64b751f8bdbb2e63c88191cba0160e91499f084435d43334ba4a06",
   "answer/curriculum_assistant/pv2/asked_more.py": "8de114126d4dd4f5fb6f0f9060676315cf4998588d9c1719b6586a23b3e8a10b",
   "answer/curriculum_assistant/pv2/own_words.py": "1a964e1454f5978e17b3a300fcb34f0cdf2802489f93de5f29ea9f0164dd1707",
-  "answer/curriculum_assistant/pv2/real_fix.py": "28e69b94557e43ed0153ebeaabf4b2360200352a0396814e037b7ee81853ccad"
+  "answer/curriculum_assistant/pv2/real_fix.py": "d19d801f3a5e3af67b577d0982873bf63b0dd594efdbedc4f26b041312517f82",
+  "answer/curriculum_assistant/pv2/link_fix.py": "11e8145c2ce431ab81b0e3e5ce29e5030886c2fd984ff8d112e01fe336c61073"
 }

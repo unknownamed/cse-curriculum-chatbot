@@ -273,7 +273,7 @@ def _few_of(kg, user, sel, said):
     if not std or not now: return user
     say = lambda have: '%d + %d = %d학점, 기준 %s학점을 %s' % (have, plus, have + plus, std[1], '채움' if have + plus >= int(std[1]) else '채우지 못함(%d학점 모자람)' % (int(std[1]) - have - plus))
     cell = {'지금 듣는 과목까지 모두 통과하고 %d과목(%d학점)을 더 이수하면' % (n, plus): say(int(then[1]))} if then and then[1] != now[1] else {}
-    cell['성적이 나온 과목만 세고 %d과목(%d학점)을 더 이수하면' % (n, plus)] = say(int(now[1])); must = (row.get('이 요건 안에서 아직 채워지지 않은 것') or {}).get('전공필수 과목') if name == '전공 학점' else None
+    cell['지금 듣는 과목을 빼고(성적이 나온 과목만) %d과목(%d학점)을 더 이수하면' % (n, plus) if cell else '성적이 나온 과목만 세고 %d과목(%d학점)을 더 이수하면' % (n, plus)] = say(int(now[1])); must = (row.get('이 요건 안에서 아직 채워지지 않은 것') or {}).get('전공필수 과목') if name == '전공 학점' else None
     gone = re.search(r'빠진 과목 ([^|]+)', str(must or ''))
     if gone: cell['학점과 별도로 남는 것'] = '전공필수 %s' % gone[1].strip()
     sel['몇 과목 더 들었을 때'] = cell

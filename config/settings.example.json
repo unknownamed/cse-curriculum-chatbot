@@ -1,6 +1,6 @@
 {
   "_설명": "이 파일을 config/settings.json으로 복사해 <...> 자리를 채운다. 경로는 절대 경로이거나 저장소 최상위 기준 상대 경로. 비밀값·공개 주소는 두지 않는다(서버 접속 정보는 local_tools.inventory 모듈이 읽는다).",
-  "version": "h15ps-full12zzp",
+  "version": "h15ps-full12zzq",
   "release": {
     "graph_sha256": "b8366c8ec18844b1d052e52639b32ed07f0eb4e2d9d5b0486d1d0a58f8440550"
   },
