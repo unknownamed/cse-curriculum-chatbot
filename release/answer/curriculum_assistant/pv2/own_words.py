@@ -13,15 +13,19 @@ def both(kg, sel, q):
     return True
 
 
+_WITH = {'균형교양 학점': ('균형교양 영역',), '균형교양 영역': ('균형교양 학점',), '전공필수 학점': ('전공필수 과목',), '전공필수 과목': ('전공필수 학점',), '기초교양 학점': ('미래설계', 'AI융합기초', '열린사고와표현', '글로벌의사소통')}   # 한쪽만 말하면 다 채운 것으로 읽히는 요건
+
+
 def _got(name, now):
     """물은 항목의 '지금' 글에서 (채움?, 이름과 값) — 값은 이수표 계산 그대로."""
     parts = [x.strip() for x in str(now).split('|')]
     if '충족' in parts:
         m = re.search(r'학생\s*(\d+(?:\.\d+)?학점)', str(now)); return True, name + ('(%s)' % m.group(1) if m else '')
     if '부족' in parts:
-        gone = next((x[len('빠진 과목'):].strip() for x in parts if x.startswith('빠진 과목')), None); left = next((x for x in parts if re.fullmatch(r'부족\s*\d+(?:\.\d+)?학점', x)), None)
+        gone = next((x[len('빠진 과목'):].strip() for x in parts if x.startswith('빠진 과목')), None) or next((x[len('빠진 영역'):].strip() for x in parts if x.startswith('빠진 영역')), None); left = next((x for x in parts if re.fullmatch(r'부족\s*\d+(?:\.\d+)?학점', x)), None)
         if gone: return False, '%s 중 %s' % (name, gone)
         if left: return False, '%s %s' % (name, left.split()[-1])
+        if '학생 이수 기록 없음' in parts: return False, name
     return None
 
 
@@ -29,8 +33,12 @@ def status(answer, user, sel, q):
     """[F649] 둘 다로 읽었는데 답이 규정만 말하고 내 기록을 빠뜨리면, 물은 요건의 지금 값을 한 줄로 붙인다."""
     if not answer or sel.get('질문 대상') != '둘 다' or not _WHAT.search(str(q or '')) or _ELSE.search(str(q or '')) or re.search(r'이수\s*내역|현재|지금|이미|이수했|이수하셨|들으셨|채우셨|채웠|충족(?:했|하셨|한|된)|남[았은]|부족', answer): return answer
     asked = (user.get('물은 항목') or {}).get('요건') if isinstance(user.get('물은 항목'), dict) else None
-    got = [_got(k, v.get('지금')) for k, v in (asked or {}).items() if isinstance(v, dict)]
-    if not got or len(got) > 5 or None in got: return answer
+    every = user.get('이수 내역') if isinstance(user.get('이수 내역'), dict) else {}; every = every.get('요건별') or {}
+    now = {k: v.get('지금') for k, v in (asked or {}).items() if isinstance(v, dict)}
+    for k in list(now):
+        for x in _WITH.get(k, ()): now.setdefault(x, every.get(x))
+    got = [_got(k, v) for k, v in now.items()]
+    if not got or len(got) > 6 or None in got: return answer
     done, left = [x for ok, x in got if ok], [x for ok, x in got if not ok]; said = []
     if done: said.append('%s 요건을 채우셨습니다.' % ', '.join(done))
     if left: said.append('아직 남은 것은 %s입니다.' % ', '.join(left))
