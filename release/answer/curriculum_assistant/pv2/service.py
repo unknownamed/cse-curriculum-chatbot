@@ -16,7 +16,7 @@ from .graph_store import KG
 from . import credit_observations, selection, expand as expander, writer, convlog, confirm, answer_check
 from . import grad_focus   # [12-23 이어 묻기 고침]
 from . import grad_clean   # [12-24 성적표입력-3·5] 화면에서 고치거나 더한 행 다듬기
-from . import general_check, general_fix, grad_lists, grad_numbers, said_courses, grad_verdict, other_type, follow_more, selection_empty as empty_pick   # [12-24 재검토] 셈 허용·졸업 단정·다른 전공유형 안내
+from . import general_check, general_fix, grad_lists, grad_numbers, said_courses, grad_verdict, other_type, asked_more, follow_more, selection_empty as empty_pick   # [12-24 재검토] 셈 허용·졸업 단정·다른 전공유형 안내
 from . import grad_context   # [12-16 졸업 판정] 대화에 넣은 이수 내역(없으면 아무 일도 안 함)
 from . import m7_fixes, scope_select, dialog_state
 from .student_conditions import cohort as credit_cohort
@@ -284,6 +284,7 @@ class Service:
             confirm.complete_term_filter(sel, utterance)   # [m7 A] 질문의 학년·학기 짝 가운데 빠진 하나를 조회 조건에
             confirm.unsupported_cypher_grades(sel, said, answers)   # [m7 D] 대화에 없는 학년을 건 조회는 실행하지 않음
             if not grad_context._valid(student_state): follow_more.after(self.kg, sel, utterance, said, answers, other_type.notice)   # [12-27 F620~F623]
+            asked_more.fix(self.kg, sel, utterance, said, grad_context._valid(student_state))   # [12-27 F635~F641]
             other_type.notice(self.kg, sel, utterance)   # [12-24 일반질문-1] 부전공·복수전공 학생의 요건은 범위 밖 안내로
             grad_context.own_scope(self.kg, sel, student_state, [m['content'] for m in full if m['role'] == 'user'] + [utterance], conversation_id)   # [12-25 T7]
             confirm.aggregate_missing_grade(sel, utterance)   # [cons_20261203h5 P179] 질문의 학년 범위가 빠진 세는 조회는 실행하지 않음
@@ -304,6 +305,7 @@ class Service:
             selection_empty.fill(self.kg, sel); grad_context.resolved_courses(self.kg, sel, student_state)   # [12-25] 빈 고르기를 채운 뒤에
         if not grad_context._valid(student_state): empty_pick.fill(self.kg, sel, wide=True) or empty_pick.by_area(self.kg, sel); empty_pick.asked_requirement(self.kg, sel)   # [12-25 P223·12-26 F512]
         empty_pick.nicknamed(self.kg, sel, utterance); empty_pick.rescue(self.kg, sel, utterance); empty_pick.by_year(self.kg, sel, utterance); grad_context.retaking(self.kg, sel, student_state, utterance); empty_pick.blocked(self.kg, sel); empty_pick.listed(self.kg, sel); grad_context.carry(sel); general_fix.old_requirement(self.kg, sel, utterance)   # [12-25 F148·F304]   # [12-24 P107·P52] 자료에 있는 것을 없다고 하지 않게
+        if not grad_context._valid(student_state): asked_more.with_total(self.kg, sel, utterance)   # [12-27 F647] 빈 고르기를 채운 뒤에도
         t = time.perf_counter()
         ev = expander.expand(self.kg, sel) if sel['route'] in ('LOOKUP', 'PERSONAL', 'NO_EVIDENCE', 'CLARIFY') else {'items': [], 'relations': [], 'computed': [], 'node_ids': []}
         if sel['route'] == 'LOOKUP':
@@ -429,11 +431,13 @@ class Service:
             user.setdefault('줄인 내용', []).append('그래프 조회 결과의 과목 값(과목명·학수번호와 조회한 값만 남김)')
         user = empty_pick.as_query(self.kg, sel, user)   # [12-25 F156]
         if not grad_context._valid(student_state): user = general_fix.entrant(self.kg, general_fix.by_term(self.kg, general_fix.any_year(self.kg, general_fix.table_shown(self.kg, user, sel), sel), sel, (said or ['', ''])[-2] if len(said or []) > 1 else ''), sel, said)   # [12-27 F569·F570·F571·F582] [12-26 F526] 성적표 대화의 '조회한 것'은 이 학생의 남은 학기를 알려 주기도 해서 그대로
+        if not grad_context._valid(student_state): user = asked_more.note(self.kg, user, sel)   # [12-27 F635·F641·F642]
         note_text = json.dumps(user, ensure_ascii=False)   # [m7] 작성 입력에 든 수정안 표시를 실행 기록에(요인 가르기용 — 작성 입력에는 넣지 않음)
         if expander.MINE in note_text: m7_fixes.mark(sel, 'M6-3')
         if scope_select.PAREN_KEY_M7 in note_text: m7_fixes.mark(sel, 'M6-4')
         wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
         catalog = writer.catalog_option(user, sel, route, expander.LIST_ROW_LIMIT) if sel.get('course_list_scope') == '전체' else None
+        catalog = asked_more.every_area(self.kg, sel, catalog)   # [12-27 F643]
         reported = sel.get('credit_observations', []) if route in ('LOOKUP', 'PERSONAL') else []
         invalid = credit_observations.unsupported_fractions(self.kg, reported)
         valid = [claim for claim in reported if claim not in invalid]
@@ -468,6 +472,9 @@ class Service:
         # [cons_20261125a P93·P105] 모든 칸(조회·숫자 비교·확정값)을 붙인 뒤에도 작성 입력 한도를 지킨다(답 자리 확보) — 한도 안이면 그대로
         if len(json.dumps(user, ensure_ascii=False).encode('utf-8')) > writer.NOTE_BUDGET_BYTES:
             user = writer.enforce_budget(user, ev.get('root_names')); wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
+        if grad:
+            told_ = asked_more.cohort_credits(self.kg, user, sel, utterance)   # [12-27 F645]
+            if told_ is not user: user = told_; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
         named = general_fix.table_named(user)   # [12-27 F567] 항목 이름으로 찾는 일(성적표 값·입력 줄이기)이 끝난 뒤에
         if named is not user: user = named; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
         if catalog:
@@ -520,6 +527,10 @@ class Service:
         if not withheld and grad and grad_context.target(sel) in (grad_context.OWN, grad_context.BOTH): answer = grad_verdict.actual_line(answer, grad, self.kg, asked_own)   # [12-27 F634]
         if not withheld and grad: answer = grad_verdict.scope_line(answer, grad, self.kg, grad_context.target(sel))
         if not withheld and grad and grad_context.target(sel) in (grad_context.OWN, grad_context.BOTH) and not said_courses.asked_before(student_state, [m['content'] for m in full if m['role'] == 'user'] + [utterance]): answer = grad_verdict.offer_line(answer, grad, self.kg)   # [12-25 F239]
+        if withheld and not grad and not catalog:   # [12-27 F644]
+            kept = asked_more.without_wrong_line(answer, withheld, lambda x: [p for p in writer.check(x, utterance, user, self.kg.curriculum['이름']) + answer_check.check(self.kg, x, utterance, user, route) if p['kind'] in writer.WITHHOLD | grad_context.WITHHOLD])
+            if kept: sel['뺀 문장'] = [h.get('문장') for p in withheld for h in p['values']]; answer, withheld = kept, []
+        if not withheld and not grad and not include: answer = asked_more.closing(self.kg, sel, answer)   # [12-27 F635·F641]
         fallback = bool(withheld)
         fact_text = writer.fallback_text(user)   # 기록용(graph_fact_text) — 학생에게는 내보내지 않음
         status = {'LOOKUP': 'ANSWERED', 'NO_EVIDENCE': 'NO_EVIDENCE', 'PERSONAL': 'PERSONAL_JUDGMENT_NOT_PROVIDED',
