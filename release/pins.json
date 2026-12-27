@@ -50,7 +50,7 @@
   "answer/curriculum_assistant/pv2/grad_short.py": "cfe2307be840a510c6152160a45c05f2d6f79777486ffd01c2d24f8b9f629212",
   "answer/curriculum_assistant/pv2/grad_sums.py": "ad17ffc4618c13eae67b6e0fedeb5141bcc390f5960b65860ba427d3342206ca",
   "answer/curriculum_assistant/pv2/grad_supply.py": "af108f93dc99fef5bf6a9479c9602790546e0d5a1d26c40a5868e1845fa9a481",
-  "answer/curriculum_assistant/pv2/grad_verdict.py": "ce0c4ffa2a2178ebb9a42ca1abb51721ed0b031d1037769997b8f360c59c591b",
+  "answer/curriculum_assistant/pv2/grad_verdict.py": "b5260e279fe309b8d522e7aed39d535aa037477940920413801c79a4801d14c8",
   "answer/curriculum_assistant/pv2/graph_store.py": "107aaa9f792acd9e272f37100db5f07fe1d170146c50867362f1ed1e710d3b7e",
   "answer/curriculum_assistant/pv2/m7_fixes.py": "6bdc3722ff913e3ccea3c1eeb7943ddfdcacddb7a7fdc31e6681f7d5bcefb240",
   "answer/curriculum_assistant/pv2/notes_first.py": "2dae8a8f2fdb2d58f50f60bc327b41dda2474cdfc0d5af7506154d33dcb861fa",
@@ -64,7 +64,7 @@
   "answer/curriculum_assistant/pv2/selection.py": "874fecf17c360c730cfa4d59609051ed21a20257df46fb46c22e9fe5fa86f790",
   "answer/curriculum_assistant/pv2/selection_empty.py": "dee64843d65d6ebd153b205d98481b6352644153b18d1208e22020e3c16627eb",
   "answer/curriculum_assistant/pv2/selection_steps.py": "1f481e493b68f3b79425369f8c5dbbfdb421523630a7a78520ca18b3300c3011",
-  "answer/curriculum_assistant/pv2/service.py": "8d4a814c6b0d2205e0fca75cc86d600bd74ae92a5ff55b7cbfa4503cf88ecb3d",
+  "answer/curriculum_assistant/pv2/service.py": "b0d0544db0523a9903ef852d84708641478b714875906eabaef8c2b362561110",
   "answer/curriculum_assistant/pv2/short_names.py": "24fc2cefc4f671b49aeb9a0cc59cfde219edc62a4bd9fca0ef90450c7cd27d4c",
   "answer/curriculum_assistant/pv2/student_conditions.py": "d16877909888a1cbd042c4200f363f6d98ddebf16d7f2d941e4d322e1773b9e0",
   "answer/curriculum_assistant/pv2/table_groups.py": "03156927cce75b6cd01e3472cee363575d35128a2c99a2aca2423d0d804c1e4d",
@@ -79,5 +79,6 @@
   "serving/llama_client.py": "3965c0f88c3c29841c67d7ccba586d7789cf34976af516fc07dd29ff52e42283",
   "web/chat_persistence.js": "81779601e7080f9954d8e6695003f3b84c3c6d136ebf1b8f6361e5a1bf2e7c6c",
   "web/index.html": "076f9c0bd924b9d0966562fb9abaa0b5b7e80a190c591e98bf412d4d59925d71",
-  "answer/curriculum_assistant/pv2/asked_more.py": "8de114126d4dd4f5fb6f0f9060676315cf4998588d9c1719b6586a23b3e8a10b"
+  "answer/curriculum_assistant/pv2/asked_more.py": "8de114126d4dd4f5fb6f0f9060676315cf4998588d9c1719b6586a23b3e8a10b",
+  "answer/curriculum_assistant/pv2/own_words.py": "d3c4c9634a2d34165dbca7084ad8063d9df0cec42e79c0289bc1b0b613a8db3d"
 }

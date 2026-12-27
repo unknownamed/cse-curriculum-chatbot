@@ -462,7 +462,7 @@ _COMPARED = re.compile(r'기준|넘(?:었|습|지|는|어)|부족|모자라|충�
 
 def scope_line(text, grad, kg, t):
     """[12-25 F239] 판정하지 않는 이수 내역인데 기준과 견준 말만 하고 그 말을 빠뜨린 답이면 서비스 범위를 한 줄 덧붙인다(학사 사실이 아닌 안내 문장)."""
-    if not text or not grad or grad[0].get('결론') != '판정하지 않음' or t not in ('본인 기록', '둘 다') and not (t == '규정' and re.search(r'(?:학생|현재|지금|이수하셨|이수했|들으셨)[^.\n]{0,60}(?:충족|채웠|채우셨|부족|모자|넘[었는어습])', text)) or not _COMPARED.search(text) or re.search(r'판정하지|판정할\s*수\s*없|판정\S{0,2}\s*(?:안|않|못)|판정\s*대상이?\s*아', text): return text
+    if not text or not grad or grad[0].get('결론') != '판정하지 않음' or t not in ('본인 기록', '둘 다') and not (t == '규정' and re.search(r'(?:학생|현재|지금|이수하셨|이수했|들으셨)[^.\n]{0,60}(?:충족|채웠|채우셨|부족|모자|넘[었는어습])', text)) or not _COMPARED.search(text) or re.search(r'판정\S{0,2}\s*수행하지|판정하지|판정할\s*수\s*없|판정\S{0,2}\s*(?:안|않|못)|판정\s*대상이?\s*아', text): return text
     return text.rstrip() + '\n\n이 챗봇은 %s 단일전공 학생의 졸업 요건만 판정합니다. 위 숫자는 넣으신 이수 내역이 요건을 채웠는지 판정한 것이 아닙니다.' % ('%s학번 %s' % (kg.curriculum['연도'], kg.curriculum['학과']))
 
 
@@ -480,7 +480,7 @@ def actual_line(text, grad, kg, own):
 
 def offer_line(text, grad, kg):
     """[12-27 F634] 이전 학번이라 판정하지 않는다고 답했으면, 원하면 자료 연도 기준으로 계산해 준다고 한 줄 알린다(안내 문장)."""
-    if not text or not grad or grad[0].get('결론') != '판정하지 않음' or not only_year(grad[0]) or not re.search(r'판정하지|판정할\s*수\s*없|견주지|단일전공 학생의 졸업 요건만 판정', text) or re.search(r'기준으로\s*(?:계산|판정)해\s*(?:줘|달라)', text): return text
+    if not text or not grad or grad[0].get('결론') != '판정하지 않음' or not only_year(grad[0]) or not re.search(r'판정\S{0,2}\s*수행하지|판정하지|판정할\s*수\s*없|견주지|단일전공 학생의 졸업 요건만 판정', text) or re.search(r'기준으로\s*(?:계산|판정)해\s*(?:줘|달라)', text): return text
     return text.rstrip() + '\n\n원하시면 "%s 기준으로 계산해 줘"라고 말씀해 주세요. 그 기준으로 계산해 드립니다.' % kg.curriculum['연도']
 
 
