@@ -251,6 +251,9 @@ def read(g, hr, hc, header=None):
         for k in range(1, hc):      # 줄 이름으로 쓴 칸도 제 칸 이름이 따로 있으면 '칸 이름: 값'으로 함께 남긴다(예: 인정 기준: 700점)
             i = at[(r, k)]
             if hr and cols[k] and i in ids and i != first and (header or at[(hr - 1, k)] != at[(hr - 1, 0)]) and at[(r, k - 1)] != i: cells.append([cols[k], g['cells'][i]['text'] or BLANK])
+        if hr and cols[0] and re.fullmatch(r'[\d.,~]+', g['cells'][first]['text'] or ''):
+            same = [k for k in range(hc) if cols[k] == cols[0] and at[(hr - 1, k)] == at[(hr - 1, 0)]] or [0]
+            cells.insert(0, [cols[0], ' / '.join(dict.fromkeys([g['cells'][first]['text']])) if len(same) == 1 else ' / '.join(g['cells'][i]['text'] or BLANK for i in dict.fromkeys(at[(r, k)] for k in same))])
         named = len(cells)
         for k in range(hc, m):
             i = at[(r, k)]; text = g['cells'][i]['text'] or BLANK

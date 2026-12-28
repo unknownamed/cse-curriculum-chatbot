@@ -317,6 +317,7 @@ class Service:
         empty_pick.nicknamed(self.kg, sel, utterance); empty_pick.rescue(self.kg, sel, utterance); empty_pick.by_year(self.kg, sel, utterance); grad_context.retaking(self.kg, sel, student_state, utterance); empty_pick.blocked(self.kg, sel); empty_pick.listed(self.kg, sel); grad_context.carry(sel); general_fix.old_requirement(self.kg, sel, utterance)   # [12-25 F148·F304]   # [12-24 P107·P52] 자료에 있는 것을 없다고 하지 않게
         if not grad_context._valid(student_state): asked_more.with_total(self.kg, sel, utterance)   # [12-27 F647] 빈 고르기를 채운 뒤에도
         plain_doc.nearby(self.kg, sel, utterance)   # [12-28] 관리자가 올린 자료에서만
+        more_docs.siblings(self.kg, sel)
         lent = more_docs.find(self.kg, self.companions, sel, utterance)   # [12-28] 기존 자료에 더한 PDF
         t = time.perf_counter()
         ev = expander.expand(self.kg, sel) if sel['route'] in ('LOOKUP', 'PERSONAL', 'NO_EVIDENCE', 'CLARIFY') else {'items': [], 'relations': [], 'computed': [], 'node_ids': []}

@@ -248,6 +248,7 @@ class Selector:
             n_predict = o.get('num_predict', -1)
             if self.check_context:
                 self.ensure_fits(prompt, n_predict)
+            self.learn_grammar(request.get('format'), o)
             restored = bool(state and prompt.startswith(state['prefix']))
             ahead, self.ahead, self.last = self.ahead, None, state
             early = restored and ahead == (self.lock.turn - 1, state['file'])
@@ -281,6 +282,17 @@ class Selector:
                 'eval_count': t.get('predicted_n'), 'prompt_eval_duration': int((t.get('prompt_ms') or 0) * 1e6),
                 'eval_duration': int((t.get('predicted_ms') or 0) * 1e6), 'total_duration': int((time.perf_counter() - began) * 1e9),
                 'load_duration': 0}
+
+    def learn_grammar(self, fmt, options):
+        """처음 보는 출력 형식의 문법을 짧은 글로 받아 둔다. 문법은 형식만으로 정해지므로 질문 글로 받은 것과 같고, 질문을 두 번 읽지 않는다(두꺼운 책은 질문마다 형식이 달라 매번 약 4초)."""
+        if not isinstance(fmt, dict) or 'route' not in (fmt.get('properties') or {}): return
+        key = json.dumps(fmt, sort_keys=True, ensure_ascii=False)
+        if key in self.grammars:
+            self.grammars[key] = self.grammars.pop(key)      # 최근에 쓴 것을 뒤로
+            return
+        probe = self.server.call('POST', '/completion', {'prompt': '가', 'n_predict': 1, 'temperature': 0, 'cache_prompt': False, 'id_slot': 0, 'json_schema': fmt})
+        self.grammars[key] = probe['generation_settings']['grammar']; self.ahead = None      # 자리를 썼으므로 미리 불러 둔 상태는 못 쓴다
+        while len(self.grammars) > 60: del self.grammars[next(iter(self.grammars))]
 
     def ensure_fits(self, prompt, n_predict):
         """입력 토큰 + 생성 한도가 서버 문맥을 넘으면 보내지 않는다. 토큰은 바이트보다 많을 수 없으므로 바이트로 충분히 작으면 세지 않는다."""

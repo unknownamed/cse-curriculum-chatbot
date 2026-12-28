@@ -96,11 +96,18 @@ class Extensions:
                 self.event('EXTENSIONS_SWAP_FAILED', generation=gen, error=type(error).__name__)
                 raise
 
-    def _warm_later(self, later, quiet=15):
+    def _busy(self):
+        """답을 쓰는 중인가(RLock은 3.14 전에는 locked()가 없음)."""
+        if self.lock.acquire(blocking=False): self.lock.release(); return False
+        return True
+
+    def _warm_later(self, later, quiet=60):
         """준비하지 않아도 답은 같고 첫 질문만 몇 초 느리다. 그래서 학생 질문이 없을 때만, 하나 끝날 때마다 다시 살핀다."""
         with self._warm_lock:
             for cid, svc in later:
-                while time.time() - self.asked < quiet and self.current['services'].get(cid) is svc: time.sleep(1)
+                while (self._busy() or time.time() - self.asked < quiet) and self.current['services'].get(cid) is svc:
+                    if self._busy(): self.asked = time.time()      # 답을 쓰는 동안은 한가한 것이 아님(그전에는 긴 답 뒤에 준비 질문이 끼어 다음 질문이 약 16초 기다림)
+                    time.sleep(1)
                 try:
                     if self.current['services'].get(cid) is svc: self.warm(svc, cid, in_line=True)      # 학생 질문과 같은 줄에 세움(잠금은 줄 안에서)
                 except Exception as error:

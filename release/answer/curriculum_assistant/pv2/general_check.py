@@ -98,6 +98,7 @@ def unknown_id(answer, question, user):
 _COURSE_CODE = re.compile(r'(?<![A-Za-z0-9])[A-Z]{3}\d{4}(?!\d)')
 _GAP_LEFT = re.compile(r'[ \t|:(\[（「『*`\'"‘“]*$')
 _SAYS = re.compile(r'의?\s*(?:학수\s*번호|과목\s*(?:번호|코드))?\s*[은는]\s*$')   # [12-25 F339] '졸업논문의 학수번호는 CDA0088'·'졸업논문은 CDA0088' — 가장 흔한 꼴인데 보지 않던 것
+_CREDIT_AFTER = re.compile(r'(?<=\S)\s*[(（]\s*\d+(?:\.\d+)?\s*학점.*$')      # '공예재료와구조 (2학점)'이 '공예재료와구조2'로 읽혀 맞는 답을 막던 것(F9)
 _GAP_RIGHT = re.compile(r'^[ \t|:)\]）」』*`\'"’”]*[(\[（「『*`\'"‘“]*[ \t]*')
 _name = lambda s: re.sub(r'[\s·ㆍ・\-_/,.()（）\[\]]', '', str(s or '')).translate(_ROMAN).lower()
 _CUT_NAME = re.compile(r'[,·ㆍ・/]\s*$|^\s*[,·ㆍ・/]')   # [12-25 F316] 이름과 번호 사이에 쉼표·가운뎃점이 있으면 바로 옆이 아니다('졸업논문은 CDA0034, 심층상담은 CDA0088')
@@ -114,7 +115,7 @@ def course_names(kg):
             if not c or not _COURSE_CODE.fullmatch(str(c)): continue
             for name in {n['name'], re.sub(r'\(.*?\)', '', n['name'])}:
                 if len(_name(name)) >= 2: own.setdefault(_name(name), set()).add(c)
-        _courses[kg.sha256] = (own, {c for cs in own.values() for c in cs}, sorted(own, key=len, reverse=True))
+        _courses[kg.sha256] = (own, {c for cs in own.values() for c in cs}, own)      # 가장 긴 이름부터 찾는 것은 _near가 길이로 함
     return _courses[kg.sha256]
 
 
@@ -126,8 +127,9 @@ def _near(answer, m, names):
     join = r'\s*[*`)）]*\s*(?:[,·ㆍ・/]|과|와|이랑|랑|및|그리고)\s*[*`(（]*\s*'   # [12-25 F352] '알고리즘과 운영체제의 학수번호는 CDA0027과 CDA0017입니다'를 막음
     if re.search(_COURSE_CODE.pattern + join + '$', l) or re.match(join + _COURSE_CODE.pattern, r): return None, None   # [12-25 F338] '알고리즘, 운영체제 | CDA0027, CDA0017' — 이름끼리·번호끼리 늘어놓은 줄
     l, r = _SAYS.sub('', _GAP_LEFT.sub('', l)), _GAP_RIGHT.sub('', r)
-    return (None if _CUT_NAME.search(l) and l.rstrip()[-1:] in ',·ㆍ・/' else next((n for n in names if _name(l).endswith(n)), None),
-            None if re.match(r'\s*[,·ㆍ・/]', r) else next((n for n in names if _name(r).startswith(n)), None))
+    left, right = _name(l), _name(_CREDIT_AFTER.sub(' ', r))
+    return (None if _CUT_NAME.search(l) and l.rstrip()[-1:] in ',·ㆍ・/' else next((left[-k:] for k in range(min(len(left), 80), 1, -1) if left[-k:] in names), None),
+            None if re.match(r'\s*[,·ㆍ・/]', r) else next((right[:k] for k in range(min(len(right), 80), 1, -1) if right[:k] in names), None))
 
 
 def wrong_code(kg, answer):

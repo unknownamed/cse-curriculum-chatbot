@@ -40,9 +40,9 @@ def more_suggestions(question, kg, found, items=False):
 def _build(kg):
     names = tuple((n["attrs"]["code"], n["name"]) for n in kg.courses.values() if G_major(n))
     items = tuple(dict.fromkeys(w for n in kg.nodes.values() if n.get("kind") in ("영역", "교과 구분") for w in n["name"].split()))
-    words = set()
+    words, listed = set(), {x for _, x in names}
     for n in list(kg.nodes.values()) + list(kg.courses.values()):
-        words.update(w[:k] for w in WORD.findall(n["name"]) for k in range(2, 5) if n["name"] not in [x for _, x in names])
+        words.update(w[:k] for w in WORD.findall(n["name"]) for k in range(2, 5) if n["name"] not in listed)
     kg._short_names = _more_index(names, items, kg.curriculum["학과"], frozenset(words))
     return kg._short_names
 

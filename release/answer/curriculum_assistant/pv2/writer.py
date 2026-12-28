@@ -294,6 +294,9 @@ def check(answer, question, user, known=''):
         qn = {int(n) for n in re.findall(r'(?<![0-9.])\d+(?![0-9.])', question)}
         cites = [c for c in cites if not (re.fullmatch(r'\d+\s*쪽', c) and int(re.match(r'\d+', c).group()) in qn)]
     if cites and _real_citation(answer, allowed, pages): cites = [c for c in cites if not re.fullmatch(r'출처\s*[:：]', c)]   # [12-25 X083]
+    if cites:
+        lent = {re.sub(r'\s', '', str(it['자료'])) for it in user.get('근거') or [] if isinstance(it, dict) and it.get('자료')}; at = re.findall(r'출처\s*[:：]\s*([^\n)）]*)', answer)
+        if lent and at and all(any(n in re.sub(r'\s', '', t) for n in lent) for t in at): cites = [c for c in cites if not re.fullmatch(r'출처\s*[:：]', c)]
     if cites:   # [12-28] 근거 글에 그대로 있는 '제N조'는 지어낸 조항이 아님(규정 문서). 기본 그래프에는 '제N조'가 없다
         said_in = re.sub(r'\s', '', json.dumps([it for g in user.values() if isinstance(g, list) for it in g if isinstance(it, dict)], ensure_ascii=False))
         cites = [c for c in cites if not (c.startswith('제') and re.sub(r'\s', '', c) in said_in)]

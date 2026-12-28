@@ -1324,8 +1324,8 @@ def left_out(kg, sel, utterance, answers):
 
 def _spots(kg, text):
     """글에 나온 과목 이름의 자리 전부 — (시작, 끝, 과목), 나온 순서대로. 긴 이름을 먼저 찾아 그 안의 짧은 이름은 세지 않는다."""
-    out = []
-    for c in sorted(kg.courses.values(), key=lambda c: -len(c['name'])):
+    out, flat = [], re.sub(r'\s+', '', text)
+    for c in sorted((c for c in kg.courses.values() if re.sub(r'\s+', '', c['name']) in flat), key=lambda c: -len(c['name'])):
         pat = r'(?<![가-힣A-Za-z0-9])' + r'\s*'.join(map(re.escape, re.sub(r'\s+', '', c['name']))) + r'(?=$|[^가-힣A-Za-z0-9Ⅰ-Ⅻ]|(?:은|는|이|가|을|를|과|와|도|만|의|로|으로|이며|이고|입니다)(?:$|[^가-힣]))'
         hit = [(m.start(), m.end(), c) for m in re.finditer(pat, text)]
         if hit: out += hit; text = re.sub(pat, lambda x: '□' * len(x.group()), text)
@@ -1370,8 +1370,8 @@ def among(kg, sel, utterance, answers, asked=()):
     q = str(utterance or '')
     bare = not _AMONG.search(q) and bool(re.match(r'\s*(?:(?:그럼|그러면|그리고|아)\s+)*[1-4]\s*학년', q)) and len(re.sub(r'\s', '', q)) <= 16   # [12-25 F296] '3학년때 듣는건 뭐뭐임'
     if not answers or not (_AMONG.search(q) or bare) or sel.get('route') not in ('LOOKUP', 'NO_EVIDENCE', 'CLARIFY'): return
-    text, found = str(answers[-1]), []
-    for c in sorted(kg.courses.values(), key=lambda c: -len(c['name'])):
+    text, found = str(answers[-1]), []; flat = re.sub(r'\s+', '', text)
+    for c in sorted((c for c in kg.courses.values() if re.sub(r'\s+', '', c['name']) in flat), key=lambda c: -len(c['name'])):
         pat = r'(?<![가-힣A-Za-z0-9])' + r'\s*'.join(map(re.escape, re.sub(r'\s+', '', c['name']))) + r'(?=$|[^가-힣A-Za-z0-9Ⅰ-Ⅻ]|(?:은|는|이|가|을|를|과|와|도|만|의|로|으로|이며|이고|입니다)(?:$|[^가-힣]))'
         m = re.search(pat, text)
         if m: found.append((m.start(), c)); text = re.sub(pat, lambda x: '□' * len(x.group()), text)
