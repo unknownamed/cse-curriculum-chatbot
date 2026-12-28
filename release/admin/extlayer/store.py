@@ -244,9 +244,13 @@ class Store:
         if not data.startswith(b'%PDF-'): raise ValueError('NOT_A_PDF')
         said = str(scope.get('쪽') or '').strip()
         if len(said) > 2000: raise ValueError('PAGES_FORMAT')                # 잘라 쓰면 고르지 않은 쪽이 들어감
+        doc_name, apart = str(scope.get('문서') or '').strip()[:40], bool(scope.get('따로'))      # [12-28]
+        if doc_name: scope = dict(scope, 학과=doc_name, 연도=str(scope.get('연도') or time.strftime('%Y')), 전공유형='문서')
         year = re.fullmatch(r'((?:19|20)\d\d)\s*(?:학년도|년도|년)?(?:\s*교육\s*과정)?', str(scope.get('연도') or '').strip())
         if not year: raise ValueError('SCOPE_REQUIRED')
         scope = {'학과': str(scope.get('학과') or '').strip()[:40], '연도': int(year[1]), '전공유형': str(scope.get('전공유형') or '').strip()[:20]}
+        if doc_name: scope['문서'] = doc_name
+        if apart: scope['따로'] = True
         if not scope['학과'] or not scope['전공유형'] or not 1990 <= scope['연도'] <= 2100: raise ValueError('SCOPE_REQUIRED')
         import pymupdf
         try:
@@ -279,7 +283,7 @@ class Store:
         return p.read_text(encoding='utf-8') if p.exists() else ''
 
     # ── 추출(무거움: 서비스가 따로 실이 돌린다) ──
-    def extract(self, user, ext_id, llm, table_mode='program', claims_on=True):
+    def extract(self, user, ext_id, llm, table_mode='program', claims_on=True, text_mode=False):
         """학생 질문이 먼저다(P243): llm이 YieldingLLM이면 질문이 올 때 비켰다가 그 쪽을 다시 하고, 그 상태(기다리는 까닭·양보 횟수)를 progress에 적는다.
         관리자가 멈추면(cancel_extract) 추출 전 상태로 돌아간다(앞서 뽑아 둔 후보와 검토는 그대로)."""
         from . import extractor
@@ -306,8 +310,8 @@ class Store:
         if hasattr(llm, 'bind'): llm.bind(waiting, stop.is_set)
         try:
             d = self._dir(ext_id)
-            pages = extractor.parse_pdf(d / 'source.pdf', d / 'pages', numbers=m.get('page_numbers'))
-            cands, log = extractor.run(pages, m['title'], m['scope'], llm, progress=progress, table_mode=table_mode, claims_on=claims_on)
+            pages = extractor.parse_pdf(d / 'source.pdf', d / 'pages', numbers=m.get('page_numbers'), text_mode=text_mode)
+            cands, log = extractor.run(pages, m['title'], dict(m['scope'], 학과='', 전공유형='') if m['scope'].get('문서') else m['scope'], llm, progress=progress, table_mode=table_mode, claims_on=claims_on, text_mode=text_mode)
             stats = dict(getattr(llm, 'stats', None) or {})
             if stats: log['yielding'] = stats
             _write(d / 'candidates.json', cands)
@@ -315,6 +319,7 @@ class Store:
             _write(d / 'extraction_log.json', log)
             summary = {'seconds': round(time.time() - began, 1), 'calls': len(log['calls']), 'errors': len(log['errors']),
                        'claims': sum(c['type'] == 'claim' for c in cands), 'courses': sum(c['type'] == 'course' for c in cands),
+                       'texts': sum(c['type'] == 'text' for c in cands),
                        'table_rows': sum(bool(c.get('table')) for c in cands), 'tables': len(self.tables(ext_id)['tables']),
                        'tables_unread': sum(t['kind'] == '읽지 못함' for t in self.tables(ext_id)['tables']), 'text_unread': len(log['unread']), 'chars': {k: sum(p[k] for p in log['places']) for k in ('쪽', '표', '글 후보', '읽지 않은 글')},
                        'blocked': sum(bool(c['problems']) for c in cands), 'table_mode': table_mode, 'claims_on': claims_on}
@@ -350,6 +355,7 @@ class Store:
             if c is None: raise KeyError('CANDIDATE_NOT_FOUND')
             before = deepcopy(c['data'])
             if action == 'edit':
+                if c['type'] == 'text': raise ValueError('TEXT_AS_PRINTED')
                 allowed = EDITABLE_CLAIM if c['type'] == 'claim' else EDITABLE_COURSE
                 if not isinstance(data, dict) or set(data) - set(allowed): raise ValueError('EDIT_FIELDS')
                 c['data'].update(data)
@@ -444,6 +450,18 @@ class Store:
                 if action == 'approve' and c['status'] == 'pending' and not c['problems'] and not C.needs_look(c) and not C.conflicts(c, self.candidates(ext_id)) or action == 'delete' and c['status'] != 'deleted':
                     self.review(user, ext_id, c['cid'], action); done.append(c['cid'])
         return done
+
+    def approve_all(self, user, ext_id):
+        """[12-28] 자동으로 넣기: 막히지 않고 확인할 알림이 없는 대기 후보를 한 번에 승인한다. 기록은 한 줄. 반환 (넣은 수, 남긴 수)."""
+        with self.lock:
+            if self.meta(ext_id)['status'] != 'extracted': raise ValueError('REVIEW_NOT_ALLOWED_IN_STATE')
+            cs = self.candidates(ext_id); done = 0
+            for c in cs:
+                if c['status'] != 'pending' or c['problems'] or C.needs_look(c): continue
+                c['status'] = 'approved'; c['history'].append({'at': time.time(), 'user': user, 'action': 'auto_approve'}); done += 1
+            left = sum(c['status'] == 'pending' for c in cs); _write(self._dir(ext_id) / 'candidates.json', cs)
+        self.audit(user, 'auto_approve', ext_id, count=done, left=left)
+        return done, left
 
     # ── 반영·빼기 ──
     def apply(self, user, ext_id):

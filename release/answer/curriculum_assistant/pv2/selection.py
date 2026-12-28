@@ -16,6 +16,7 @@ import json, re
 from . import credit_observations
 from .year_scope import AXES
 
+from . import plain_doc
 SLOT_VALUES = {}
 
 STAGE = 'SEMANTIC_QUERY'
@@ -46,7 +47,7 @@ INSTRUCTIONS = '\n'.join([
 
 def instructions(kg):
     """지시문(교육과정 이름은 그래프의 등록부에서)."""
-    s = INSTRUCTIONS
+    s = plain_doc.selection(INSTRUCTIONS) if kg.curriculum.get('일반 문서') else INSTRUCTIONS   # [12-28]
     for k in ('이름', '짧은 이름', '범위 밖 학생'): s = s.replace('[[%s]]' % k, kg.curriculum[k])
     return s
 
@@ -224,6 +225,7 @@ def output_format(kg):
     # [cons_20261124s1b] mentions를 nodes 앞에(칸·값·지시문 그대로, 차례만) — S1에서 과목을 가리킬 자리가 nodes 뒤라 그 흐름이 nodes에서
     # 영역·묶음 ID로 나가고 심하면 메뉴 차례로 12개를 늘어놓던 것(consolidation_20261124/42_S1_항목과다.txt, 고칠 것 P51)
     order = ['학생 조건 기록'] + [k for k in fmt['required'] if k != 'route'] + ['route']
+    if kg.curriculum.get('일반 문서'): plain_doc.format(fmt)   # [12-28]
     return _drop_empty_enums(dict(fmt, required=order, properties={k: fmt['properties'][k] for k in order}))   # [확장 12-16]
 
 

@@ -161,6 +161,10 @@ def _repair_broken_return(q):
     return fixed if n else None
 
 
+from . import plain_doc
+plain_doc.only_base(said_courses, follow_more, asked_more, real_fix, link_fix); plain_doc.with_limits(answer_check)   # [12-28]
+
+
 class Service:
     supports_conversation = True
     supports_message_ids = False
@@ -209,7 +213,7 @@ class Service:
                 'backend_seconds': round(time.perf_counter() - began, 3), 'model_failure_fallback': False, 'final_screen_measured': False}
 
     def guard_text(self):
-        return GUARD_TEXT.replace('[[이름]]', self.kg.curriculum['이름']).replace('[[답할 수 있는 것]]', self.kg.curriculum['안내']['답할 수 있는 것'])
+        return (GUARD_TEXT.replace('학사 안내만', '문서 안내만') if self.kg.curriculum.get('일반 문서') else GUARD_TEXT).replace('[[이름]]', self.kg.curriculum['이름']).replace('[[답할 수 있는 것]]', self.kg.curriculum['안내']['답할 수 있는 것'])
 
     def guard_reply(self, conversation_id, history, attempts, sel, dropped, model_calls, timings, began):
         """GUARD: 고르기 1회 뒤 정해 둔 안내문(작성 모델·검사 없음). 기록 꼴은 limit_reply와 같은 칸."""
@@ -309,6 +313,7 @@ class Service:
         if not grad_context._valid(student_state): empty_pick.fill(self.kg, sel, wide=True) or empty_pick.by_area(self.kg, sel); empty_pick.asked_requirement(self.kg, sel)   # [12-25 P223·12-26 F512]
         empty_pick.nicknamed(self.kg, sel, utterance); empty_pick.rescue(self.kg, sel, utterance); empty_pick.by_year(self.kg, sel, utterance); grad_context.retaking(self.kg, sel, student_state, utterance); empty_pick.blocked(self.kg, sel); empty_pick.listed(self.kg, sel); grad_context.carry(sel); general_fix.old_requirement(self.kg, sel, utterance)   # [12-25 F148·F304]   # [12-24 P107·P52] 자료에 있는 것을 없다고 하지 않게
         if not grad_context._valid(student_state): asked_more.with_total(self.kg, sel, utterance)   # [12-27 F647] 빈 고르기를 채운 뒤에도
+        plain_doc.nearby(self.kg, sel, utterance)   # [12-28] 관리자가 올린 자료에서만
         t = time.perf_counter()
         ev = expander.expand(self.kg, sel) if sel['route'] in ('LOOKUP', 'PERSONAL', 'NO_EVIDENCE', 'CLARIFY') else {'items': [], 'relations': [], 'computed': [], 'node_ids': []}
         if sel['route'] == 'LOOKUP':
@@ -356,7 +361,7 @@ class Service:
                 res = {'쿼리': sel['cypher'], '오류': 'NEO4J_UNAVAILABLE:' + type(error).__name__}
             if res and '오류' not in res and res.get('경고'):   # [cons_20261202h2 ⑤ T6'] 없는 속성이 RETURN 열에만 있고 값이 모두 비었으면 그 열만 뺌
                 res = _missing_return_columns(res, self.kg) or res
-            res, reread = general_fix.among_rows(self.kg, sel, res); sel['cypher_result'] = res   # [12-26 F523·F524]
+            res, reread = general_fix.among_rows(self.kg, sel, res); sel['cypher_result'] = res; again_ = plain_doc.after_query(self.kg, sel, utterance, res); res, reread = (None, True) if again_ else (res, reread)   # [12-26 F523·F524] [12-28] 올린 자료에서 조회가 0줄이면 낱말로 찾음
             if reread:
                 sel.pop('scope_select', None); ev = expander.expand(self.kg, sel)
                 if sel['route'] == 'LOOKUP': expander.named_table_rows(self.kg, utterance, ev)

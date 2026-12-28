@@ -261,12 +261,18 @@ def make_ext_service(path):
     return svc
 
 
-def warm_ext_service(svc, cid):
+def warm_ext_service(svc, cid, in_line=False):
     """바뀐 그래프의 고르기 지시문 앞부분 상태를 채점하지 않는 질문 하나로 미리 만든다(방문자가 떠안지 않게)."""
     question = '알고리즘은 몇 학점인가요?'
     started = time.perf_counter()
-    budget = WARMUP_RUNTIME.start(str(uuid.uuid4()), lambda: svc.query(question, None, conversation=[], conversation_id='UNSCORED_EXTENSION_PREPARATION'))
-    value = WARMUP_RUNTIME.wait(budget) if budget is not None else None
+    runtime = http.query_runtime if in_line else WARMUP_RUNTIME      # [12-28] in_line: 학생 질문과 같은 줄 — 뒤에 온 질문이 기다리는 시간은 30초에 들어가지 않음
+
+    def run():
+        ask = lambda: svc.query(question, None, conversation=[], conversation_id='UNSCORED_EXTENSION_PREPARATION')
+        if not in_line: return ask()      # 부른 쪽이 EXT.lock을 잡고 있음
+        with EXT.lock: return ask()
+    budget = runtime.start(str(uuid.uuid4()), run)
+    value = runtime.wait(budget) if budget is not None else None
     assert isinstance(value, dict) and value.get('answer_text'), 'EXTENSION_PREPARATION_FAILED'
     event('EXTENSION_WARMED', curriculum=cid, seconds=round(time.perf_counter() - started, 1))
 

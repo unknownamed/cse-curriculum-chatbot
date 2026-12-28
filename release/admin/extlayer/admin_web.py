@@ -9,6 +9,7 @@ GET  /admin/api/ext/<id>            확장 하나(meta + 후보)
 GET  /admin/api/ext/<id>/page/<n>.png   쪽 그림
 GET  /admin/api/ext/<id>/text/<n>       쪽 글자(후보 원문 대조에 쓰는 글자)
 POST /admin/api/ext/<id>/extract    추출 시작(따로 실, 로컬 모델) — 본문(선택) {table_mode: program|mixed|llm, claims: true|false}
+POST /admin/api/ext/<id>/auto       [12-28] 읽기 → 승인 → 반영을 한 번에(모델 없음: 표는 줄·칸 그대로, 글은 원문 그대로)
 POST /admin/api/ext/<id>/cancel     추출 멈추기(추출 전 상태로 돌아감, 앞서 뽑아 둔 후보는 그대로)
 POST /admin/api/ext/<id>/review     {cid, action: approve|delete|restore|edit, data}
 POST /admin/api/ext/<id>/open       {page, data: {대상, 대상 종류, 관계, 세부, 조건, 원문}} '원문이 정하지 않음' 주장을 후보로 더함
@@ -30,7 +31,7 @@ from .validate import CLAIM_KINDS
 HERE = Path(__file__).resolve().parent
 COOKIE = 'curriculum_admin'
 VERSION_PATH = re.compile(r'/admin/api/version/(V\d{4,6})/activate')
-EXT_PATH = re.compile(r'/admin/api/ext/([A-Za-z0-9]{1,40})(?:/(extract|cancel|review|bulk|open|table|apply|remove|page/(\d{1,5})\.png|text/(\d{1,5})))?')
+EXT_PATH = re.compile(r'/admin/api/ext/([A-Za-z0-9]{1,40})(?:/(extract|auto|cancel|review|bulk|open|table|apply|remove|page/(\d{1,5})\.png|text/(\d{1,5})))?')
 
 
 class Admin:
@@ -147,6 +148,14 @@ class Admin:
             t = threading.Thread(target=self._extract, args=(user, ext_id, llm, opts), daemon=True)
             self.jobs[ext_id] = t; t.start()
             return self._json(h, 202, {'started': True})
+        if action == 'auto':
+            self.store.meta(ext_id)
+            if any(t.is_alive() for t in self.jobs.values()): raise ValueError('EXTRACTION_RUNNING')
+            if ext_id in self.store.registry()['active']: raise ValueError('EXTRACTION_NOT_ALLOWED_WHILE_LIVE')
+            self.store.update_meta(ext_id, auto={'state': 'running'})
+            t = threading.Thread(target=self._auto, args=(user, ext_id), daemon=True)
+            self.jobs[ext_id] = t; t.start()
+            return self._json(h, 202, {'started': True})
         if action == 'cancel':
             self.store.cancel_extract(user, ext_id)
             return self._json(h, 202, {'stopping': True})
@@ -167,6 +176,21 @@ class Admin:
             reg = self.store.remove(user, ext_id); self.ext.refresh_async()
             return self._json(h, 200, {'registry': reg})
         return self._json(h, 404, {'error': 'NOT_FOUND'})
+
+    def _auto(self, user, ext_id):
+        """올린 PDF 하나를 끝까지: 읽기 → 승인 → 반영. 어디서 멈췄는지는 meta의 auto에 남긴다."""
+        try:
+            self.store.extract(user, ext_id, None, table_mode='program', claims_on=False, text_mode=True)
+            if self.store.meta(ext_id)['status'] != 'extracted': raise ValueError('CANCELLED')
+            put, left = self.store.approve_all(user, ext_id)
+            if not put: raise ValueError('NO_TEXT_IN_PDF')
+            self.store.update_meta(ext_id, auto={'state': 'applying', 'put': put, 'left': left})
+            self.store.apply(user, ext_id); self.ext.refresh()
+            self.store.update_meta(ext_id, auto={'state': 'done', 'put': put, 'left': left})
+        except Exception as error:
+            said = str(error)[:300] if isinstance(error, ValueError) else type(error).__name__
+            self.store.update_meta(ext_id, auto={'state': 'failed', 'error': said})
+            self.store.audit(user, 'auto_failed', ext_id, error=said)
 
     def _extract(self, user, ext_id, llm, opts):
         try:

@@ -132,9 +132,10 @@ def _dotted_lines(drawn, gap=3.0, shortest=20.0):
     return out
 
 
-def parse_pdf(pdf_path, out_dir=None, zoom=1.5, numbers=None):
+def parse_pdf(pdf_path, out_dir=None, zoom=1.5, numbers=None, text_mode=False):
     """쪽마다 {'page', 'text', 'tables': [{'rows', 'bbox'}], 'other_text'}. out_dir가 있으면 pN.png·pN.txt도 쓴다."""
     import pymupdf
+    from . import textread
     doc = pymupdf.open(str(pdf_path))
     pages = []; numbers = numbers or range(1, doc.page_count + 1)      # [12-25 F353] 골라 올린 쪽은 원본 PDF의 쪽 번호로
     whole = (T.page_chars(p) for p in doc)
@@ -168,6 +169,7 @@ def parse_pdf(pdf_path, out_dir=None, zoom=1.5, numbers=None):
         # 표 밖 글자를 눈에 보이는 줄로(글 상자 안의 글은 표 밖 글로 본다)
         inside = lambda c: any(not tb['box'] and tb['bbox'][0] - 1 <= (c['x0'] + c['x1']) / 2 <= tb['bbox'][2] + 1 and tb['bbox'][1] - 1 <= (c['y0'] + c['y1']) / 2 <= tb['bbox'][3] + 1 for tb in tabs)
         lines = T.visual_lines([c for c in marks if not inside(c)])
+        if text_mode: lines, _two = textread.columns([c for c in marks if not inside(c)], tabs, p.rect.width, T.visual_lines)      # [12-28] 두 단으로 짠 쪽
         middle = lambda c: ((c['x0'] + c['x1']) / 2, (c['y0'] + c['y1']) / 2)
         in_cell = lambda c: any(b[0] <= middle(c)[0] < b[2] and b[1] <= middle(c)[1] < b[3] for tb in tabs if not tb['box'] for b in tb['cells'])
         printed = [c for c in marks if c['c'].strip()]; framed = [c for c in printed if inside(c)]; gap = [c for c in framed if not in_cell(c)]      # P303: 글자마다 갈 곳
@@ -192,6 +194,7 @@ def parse_pdf(pdf_path, out_dir=None, zoom=1.5, numbers=None):
             p.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).save(str(out / ('p%d.png' % no)))
             (out / ('p%d.txt' % no)).write_text(text, encoding='utf-8')
     T.outline(pages)
+    if text_mode: textread.keep_once(pages)
     parts = T.place(pages)
     T.read_all(pages)
     for pg in pages:
@@ -414,7 +417,7 @@ def is_catalog(m):
     return all(m.get(f) is not None for f in ('학수번호', '과목명', '학점', '이론', '실기')) and any(m.get(f) is not None for f in ('이수구분', '구분', '영역'))
 
 
-def run(pages, title, scope, llm, progress=lambda **k: None, max_claims=40, table_mode='mixed', claims_on=True):
+def run(pages, title, scope, llm, progress=lambda **k: None, max_claims=40, table_mode='mixed', claims_on=True, text_mode=False):
     """후보 목록과 실행 기록. llm(messages, schema, n_predict) → (글, 지표).
     table_mode: 과목 편성표 읽기(TABLE_MODES). claims_on=False면 표 밖 글의 주장은 뽑지 않는다(표 읽기 비교용)."""
     assert table_mode in TABLE_MODES, table_mode
@@ -459,7 +462,7 @@ def run(pages, title, scope, llm, progress=lambda **k: None, max_claims=40, tabl
             got, cat = found.get((pg['page'], ti), ([], False)); rd = tb['read']
             info = {'page': pg['page'], 'index': ti, 'bbox': tb['bbox'], 'title': rd['title'], 'over': tb.get('over'), 'note': tb.get('note'), 'rows': tb['grid']['rows'], 'cols': tb['grid']['cols'],
                     'hr': rd['hr'], 'hc': rd['hc'], 'kind': '과목 편성표' if cat else '줄·칸 그대로' if rd['ok'] else '읽지 못함', 'why': None if cat else rd['why'], 'grid': tb['grid']}
-            log['tables'].append(info)
+            log['tables'].append(info); tb['course_rows'] = cat
             if cat:
                 cands += got
                 if rd['ok']:      # 편성표 안의 합계 줄처럼 학수번호가 없는 줄
@@ -481,11 +484,14 @@ def run(pages, title, scope, llm, progress=lambda **k: None, max_claims=40, tabl
             for d in part_claims(pg['page'], part, lines, title, scope, llm, log, max_claims):
                 d['조건'] = [x for x in d.get('조건') or [] if str(x).strip()]
                 cands.append({'type': 'claim', 'page': pg['page'], 'data': d})
+    if text_mode:      # [12-28] 자동으로 넣기: 표 밖의 글과 읽지 못한 표를 원문 그대로(모델 없음)
+        from . import textread
+        cands += textread.candidates(pages)
     progress(stage='검사', done=total, total=total)
     text = {pg['page']: pg['text'] for pg in pages}
     seen = set()
     for i, c in enumerate(cands):
-        c.update(cid=('k%04d' if c['type'] == 'course' else 't%04d' if c.get('table') else 'c%04d') % (i + 1), status='pending', history=[])
+        c.update(cid=('k%04d' if c['type'] == 'course' else 'x%04d' if c['type'] == 'text' else 't%04d' if c.get('table') else 'c%04d') % (i + 1), status='pending', history=[])
         recheck(c, text[c['page']])
         key = (c['type'], c['page'], (c.get('table') or {}).get('index'), json.dumps(c['data'], ensure_ascii=False, sort_keys=True))
         if key in seen:

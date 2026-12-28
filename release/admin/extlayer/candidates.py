@@ -217,6 +217,9 @@ def check_table_row(d, t, page_text):
 
 def recheck(cand, page_text):
     d = cand['data']
+    if cand['type'] == 'text':      # [12-28] 프로그램이 쪽에서 그대로 옮긴 글
+        cand['problems'], cand['warnings'] = ([] if str(d.get('원문') or '').strip() else ['글이 비었음']), []
+        return cand
     if cand.get('table'):
         cand['problems'], cand['warnings'] = check_table_row(d, cand['table'], page_text)
         return cand
@@ -460,6 +463,12 @@ def build_layer(meta, cands, view, approved_by, now, page_text=lambda page: ''):
         if conds: claim['조건'] = conds
         if d.get('세부'): claim['세부'] = d['세부']
         claims.append(claim)
+    for i, c in enumerate([c for c in cands if c['type'] == 'text' and c['status'] == 'approved']):      # [12-28] 원문 그대로의 글: 제목이 이름, 글이 값
+        d = c['data']; nid = 'X%s.T%03d' % (short, i + 1); up = [x for x in d['위 제목'] if x]
+        facts = [_fact('설명문', d['원문'], c['page'], meta, layer_id)] + [_fact(SOURCE_ONLY, '%s %d쪽' % (meta['title'], p), p, meta, layer_id, status=SOURCE_ONLY_STATUS) for p in c['pages'][1:]]
+        n = {'id': nid, 'kind': '설명', 'name': d['제목'], 'topic': 'EXT.' + layer_id, 'src': [['EXT', layer_id, p] for p in c['pages']], 'scope': 'IN', 'missing': False,
+             'attrs': {'menu_hint': ('위 제목: %s / ' % ' > '.join(up) if up else '') + '내용: ' + d['메뉴']}, 'facts': facts, 'confirmations': [], 'staff_quotes': [], 'members': [], 'applies': [cid]}
+        nodes.append(n); vnodes[nid] = n
     # 과목 → 같은 이름의 영역 항목(속함): 과목 목록·세기 조회가 그 영역에서 되도록(이름이 정확히 같을 때만)
     for n in nodes:
         if n['kind'] == '과목':

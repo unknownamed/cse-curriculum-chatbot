@@ -51,6 +51,7 @@ def _fill(s, kg):
 
 def system(kg):
     """작성 지시문(교육과정 이름은 그래프의 등록부에서)."""
+    if kg.curriculum.get('일반 문서'): from .plain_doc import writing; return _fill(writing(SYSTEM), kg)   # [12-28]
     return _fill(SYSTEM, kg)
 
 
@@ -293,6 +294,9 @@ def check(answer, question, user, known=''):
         qn = {int(n) for n in re.findall(r'(?<![0-9.])\d+(?![0-9.])', question)}
         cites = [c for c in cites if not (re.fullmatch(r'\d+\s*쪽', c) and int(re.match(r'\d+', c).group()) in qn)]
     if cites and _real_citation(answer, allowed, pages): cites = [c for c in cites if not re.fullmatch(r'출처\s*[:：]', c)]   # [12-25 X083]
+    if cites:   # [12-28] 근거 글에 그대로 있는 '제N조'는 지어낸 조항이 아님(규정 문서). 기본 그래프에는 '제N조'가 없다
+        said_in = re.sub(r'\s', '', json.dumps([it for g in user.values() if isinstance(g, list) for it in g if isinstance(it, dict)], ensure_ascii=False))
+        cites = [c for c in cites if not (c.startswith('제') and re.sub(r'\s', '', c) in said_in)]
     if cites: problems.append({'kind': 'SOURCE_CITATION_WRITTEN', 'values': cites})
     # v319: '근거 없음·명시 없음'이라고 쓴 문장에 근거 항목(짧은 이름)이나 표의 행 이름이 나오면, 입력에 있는 것을 없다고 쓴 것으로 본다
     # (30160 "확대교양: 제공된 자료에 근거가 없습니다" — 확대교양 항목·자율이수 규정이 입력에 있었음). 질문별 분기 없음.

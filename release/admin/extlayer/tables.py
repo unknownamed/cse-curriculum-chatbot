@@ -329,7 +329,8 @@ def place(pages):
         if before is not None and pg['page'] != before + 1: stack.clear()      # [12-26 F359] 골라 올린 쪽이 끊긴 자리 — 앞 학과의 제목을 잇지 않음
         before = pg['page']
         for ln in pg['lines']: ln['to'] = ln['kind'] if ln['kind'] != 'body' else 'part'
-        items = [(ln['y0'], 0, ln) for ln in pg['lines'] if ln['kind'] != 'running'] + [(tb['bbox'][1], 1, tb) for tb in pg['tables'] if not tb.get('box')]
+        at = lambda o, y: o.get('sort_y', y)      # [12-28] 두 단으로 짠 쪽의 읽는 차례(자동으로 넣기에서만 적힘)
+        items = [(at(ln, ln['y0']), 0, ln) for ln in pg['lines'] if ln['kind'] != 'running'] + [(at(tb, tb['bbox'][1]), 1, tb) for tb in pg['tables'] if not tb.get('box')]
         items.sort(key=lambda x: (round(x[0]), x[1]))
         cur, fresh = None, False
         def flush():
@@ -456,7 +457,8 @@ def leftover(source, tables, cands):
     for src in source:
         mine = [c['data'] for c in cands if c['page'] == src['page'] and c['type'] == 'claim' and not c.get('table')]
         quotes = [q for q in (squeeze(d.get('원문')) for d in mine) if q]
-        words = ' '.join(squeeze(x) for d in mine for v in d.values() for x in (v if isinstance(v, list) else [v]))
+        quotes += [t for c in cands if c['type'] == 'text' and c['status'] != 'deleted' for p, t in c['used'] if p == src['page'] and t]      # [12-28] 원문 그대로 넣은 글
+        words = ' '.join([squeeze(x) for d in mine for v in d.values() for x in (v if isinstance(v, list) else [v])] + [squeeze(x) for c in cands if c['type'] == 'text' and src['page'] in c['pages'] for x in (c['data']['제목'], *c['data']['위 제목'])])
         n = {'표': src['cells'], '글 후보': 0, '읽지 않은 글': 0}; left = {}
         def drop(why, text): left.setdefault(why, []).append(text)
         parts = {}
