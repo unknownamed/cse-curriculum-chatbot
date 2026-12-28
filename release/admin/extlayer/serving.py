@@ -49,7 +49,7 @@ class Extensions:
 
     def curricula(self):
         cur = self.current
-        return [{'id': c['id'], '이름': c['이름'], '추가 자료': bool(c.get('추가 자료')), **({'일반 문서': bool(c.get('일반 문서')), '예시': examples(cur['services'][c['id']].kg)} if c.get('추가 자료') and c['id'] in cur['services'] else {})} for c in cur['curricula']]
+        return [{'id': c['id'], '이름': c['이름'], '추가 자료': bool(c.get('추가 자료')), **({'일반 문서': bool(c.get('일반 문서')), '예시': examples(cur['services'][c['id']].kg)} if c.get('추가 자료') and c['id'] in cur['services'] else {})} for c in cur['curricula'] if not c.get('기존에 더함')]
 
     def refresh(self, warm=True):
         """registry가 바뀌었으면 Service를 다시 만든다. 이미 같은 generation이면 아무것도 하지 않음."""
@@ -72,11 +72,13 @@ class Extensions:
                     old = self.current['services'].get(cid)
                     if old is not None and hasattr(old, 'dialog'):
                         svc.dialog = old.dialog      # 같은 교육과정의 진행 중 대화 상태(학생 본인 조건)를 잇는다
+                    if any(c['id'] == cid and c.get('기존에 더함') for c in curricula): services[cid] = svc; continue      # [12-28] 기본 자료와 함께 찾아볼 뿐 따로 묻지 않음
                     if warm and self.warm and cid != self.base_id: later.append((cid, svc))
                     elif warm and self.warm:
                         with self.lock:
                             self.warm(svc, cid)
                     services[cid] = svc
+                services[self.base_id].companions = [services[c['id']].kg for c in curricula if c.get('기존에 더함') and c['id'] in services]
                 self.current = {'generation': gen, 'services': services, 'paths': paths, 'curricula': curricula}
                 self.state = {'status': 'READY', 'generation': gen, 'error': None, 'updated': time.time(),
                               'graphs': {cid: str(p.name) for cid, p in paths.items()}}

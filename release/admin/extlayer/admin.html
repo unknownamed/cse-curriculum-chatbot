@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#FFFFFF">
 <meta name="robots" content="noindex, nofollow">
-<title>관리자 · 지식그래프 확장</title>
+<title>관리자 · PDF 넣기</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--line:#dde1e6;--ink:#1d2433;--mute:#6a7385;--accent:#2c5fd6;--ok:#1d7d45;--warn:#a5650b;--bad:#b42318;--chip:#eef1f6}
 *{box-sizing:border-box}body{margin:0;font:14px/1.5 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
@@ -17,7 +17,7 @@ button{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6
 button.pri{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{color:var(--bad);border-color:#efc2bd}
 button:disabled{opacity:.45;cursor:default}
 input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:#fff}
-label[hidden]{display:none!important}label{display:inline-flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mute);margin-right:10px}
+[hidden]{display:none!important}.wide{display:flex;margin:0 0 14px}.where{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}.where label{flex-direction:row;align-items:flex-start;gap:10px;margin:0;padding:14px;border:1px solid var(--line);border-radius:12px;cursor:pointer;color:var(--ink);font-size:14px}.where label:has(:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:#F6F9FE}.where input{margin-top:3px;min-height:0;accent-color:var(--accent)}.where b{display:block;font-size:15px}.where small{display:block;color:var(--mute);font-size:13px;margin-top:2px}.more{margin:0 0 14px}.more summary{cursor:pointer;color:var(--mute);font-size:13px;margin-bottom:8px}.k-own{margin-bottom:14px}.fold{cursor:pointer;font-size:16px;font-weight:700}details[open]>.fold{margin-bottom:12px}@media (max-width:640px){.where{grid-template-columns:1fr}}label{display:inline-flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mute);margin-right:10px}
 table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:top}th{font-size:12px;color:var(--mute);font-weight:600}
 .chip{display:inline-block;background:var(--chip);border-radius:20px;padding:1px 8px;font-size:12px;margin-right:4px}
 .st-applied{background:#dcf3e4;color:var(--ok)}.st-extracting,.st-BUILDING{background:#fff2d6;color:var(--warn)}.st-failed,.st-FAILED{background:#fde3e1;color:var(--bad)}.st-removed{background:#eceef2;color:var(--mute)}
@@ -68,7 +68,7 @@ input,select,textarea{border-radius:8px;padding:8px 10px}:is(button,input,select
 </style>
 </head>
 <body>
-<header><a class="back" href="/" aria-label="챗봇으로 돌아가기"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1>관리자<span class="h-sub"> 지식그래프 확장</span></h1><span class="sp"></span><span id="who" class="small"></span><button id="logout" hidden>로그아웃</button></header>
+<header><a class="back" href="/" aria-label="챗봇으로 돌아가기"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1>관리자<span class="h-sub"> PDF 넣기</span></h1><span class="sp"></span><span id="who" class="small"></span><button id="logout" hidden>로그아웃</button></header>
 <main>
 <section id="login" hidden>
   <h2>관리자 로그인</h2>
@@ -79,51 +79,55 @@ input,select,textarea{border-radius:8px;padding:8px 10px}:is(button,input,select
 </section>
 <div id="app" hidden>
 <section>
-  <h2>답변 반영 상태</h2>
   <div id="serving"></div>
 </section>
 <section>
-  <h2>PDF 올리기</h2>
-  <div class="note">PDF를 올리면 <b>그 PDF만으로 답하는 공간</b>이 따로 생깁니다. 학생 화면에서 자료를 골라 질문합니다. 기본 자료(2026 컴퓨터공학과)는 바뀌지 않고, 'PDF 빼기'로 언제든 되돌립니다.</div>
-  <div class="row">
-    <label>PDF 파일<input type="file" id="file" accept="application/pdf"></label>
-    <label>종류<select id="kind"><option value="c">학과 교육과정</option><option value="d">그 밖의 문서</option></select></label>
+  <h2>PDF 넣기</h2>
+  <label class="wide">PDF 파일<input type="file" id="file" accept="application/pdf"></label>
+  <div class="where" role="radiogroup" aria-label="어디에 쓸까요">
+    <label><input type="radio" name="where" value="add" checked><span><b>지금 챗봇에 더하기</b><small>지금 하던 답은 그대로 하고, 이 PDF 내용도 함께 답합니다.</small></span></label>
+    <label><input type="radio" name="where" value="own"><span><b>이 PDF만 따로 쓰기</b><small>학생이 첫 화면의 '자료'에서 이 PDF를 골라 질문합니다.</small></span></label>
+  </div>
+  <div class="row k-own" hidden>
+    <label>어떤 PDF인가요<select id="kind"><option value="d">일반 문서</option><option value="c">학과 교육과정</option></select></label>
+    <label class="k-d">학생에게 보일 이름<input id="sn" size="26" maxlength="40" placeholder="예: 학사운영 규정"></label>
     <label class="k-c">학과<input id="sd" size="14"></label>
     <label class="k-c">연도<input id="sy" size="6" inputmode="numeric"></label>
     <label class="k-c">전공유형<input id="sk" size="10"></label>
-    <label class="k-d" hidden>자료 이름<input id="sn" size="26" maxlength="40" placeholder="예: 학사운영 규정"></label>
-    <label>쓸 쪽<input id="sp" size="14" placeholder="예: 265-269"></label>
-    <label>넣는 방법<select id="how"><option value="a">자동으로 넣기</option><option value="m">직접 검토해서 넣기</option></select></label>
-    <button class="pri" id="up">올리기</button>
   </div>
-  <div id="upmsg" class="small" role="status" style="margin:6px 0"></div>
-  <div class="small muted" id="howmsg"></div>
-  <div class="small muted">쓸 쪽: 두꺼운 PDF이면 필요한 쪽만 적습니다(PDF 보기 프로그램의 쪽 번호). 비우면 전체를 쓰며, 한 번에 80쪽까지입니다.</div>
+  <details class="more"><summary>일부 쪽만 넣거나, 직접 확인하고 넣기</summary>
+    <div class="row">
+      <label>넣을 쪽 (비우면 전체)<input id="sp" size="16" placeholder="예: 265-269"></label>
+      <label>넣는 방법<select id="how"><option value="a">바로 넣기</option><option value="m">내가 확인하고 넣기</option></select></label>
+    </div>
+  </details>
+  <button class="pri" id="up">넣기</button>
+  <div id="upmsg" class="small" role="status" style="margin-top:8px"></div>
 </section>
 <section>
-  <h2>올린 PDF</h2>
-  <table><thead><tr><th>문서</th><th>범위</th><th>쪽</th><th style="min-width:120px">상태</th><th>후보 (대기·승인·삭제)</th><th>답변에 쓰임</th><th></th></tr></thead><tbody id="exts"></tbody></table>
+  <h2>넣은 PDF</h2>
+  <table><thead><tr><th>PDF</th><th>쓰는 곳</th><th>쪽</th><th style="min-width:150px">상태</th><th></th></tr></thead><tbody id="exts"></tbody></table>
 </section>
 <section>
-  <h2>그래프 버전 (지우지 않음)</h2>
-  <table><thead><tr><th>버전</th><th>만든 때 · 사람</th><th>무엇</th><th>들어 있는 PDF</th><th>그래프 해시</th><th></th></tr></thead><tbody id="vers"></tbody></table>
+  <details><summary class="fold">예전 상태로 되돌리기</summary>
+  <table><thead><tr><th>언제</th><th>한 일</th><th>그때 쓰던 PDF</th><th></th></tr></thead><tbody id="vers"></tbody></table></details>
 </section>
 <section id="rev" hidden>
-  <h2 id="revt">검토</h2>
+  <h2 id="revt">확인하기</h2>
   <div id="revinfo" class="small muted"></div>
   <div class="pager" id="pager"></div>
-  <div class="row" style="margin-bottom:10px"><button id="bulkok">이 쪽의 대기 후보 모두 승인(막힘·관계 확인 알림이 있는 것은 빼고)</button><button id="showtxt">쪽 글자 보기</button><span id="revmsg" class="small"></span></div>
+  <div class="row" style="margin-bottom:10px"><button id="bulkok">이 쪽 내용 모두 쓰기</button><button id="showtxt">쪽 글자 보기</button><span id="revmsg" class="small"></span></div>
   <div class="review"><div class="pagebox" id="pagebox"></div><div class="cards" id="cards"></div></div>
-  <details id="openbox" style="margin-top:12px"><summary>이 쪽에 '원문이 정하지 않음' 더하기</summary>
-   <p class="small muted">문서가 이 대상을 다루지만 어떤 점은 정하지 않았을 때 적습니다. 답변이 그 점을 단정하지 않게 합니다. 더한 뒤 다른 후보처럼 승인해야 반영됩니다.</p>
+  <details id="openbox" style="margin-top:12px"><summary>'문서에 정해져 있지 않음'이라고 적어 두기</summary>
+   <p class="small muted">문서에 답이 없는 점을 적어 두면, 챗봇이 그 점을 지어내지 않고 정해져 있지 않다고 답합니다.</p>
    <div class="row"><label>대상<input id="o_t" size="22" placeholder="예: 편입생"></label><label>대상 종류<select id="o_k"></select></label><label>관계<select id="o_r"></select></label>
    <label>무엇을 정하지 않았는지<input id="o_d" size="34"></label></div>
    <div class="row" style="margin-top:6px"><label>이 대상을 다루는 원문 글자(그 쪽에서 그대로)<input id="o_q" size="70"></label><button class="pri" id="o_add">더하기</button><span id="o_msg" class="small"></span></div>
   </details>
 </section>
 <section>
-  <details><summary style="cursor:pointer;font-size:17px;font-weight:700">기록 (누가 · 언제 · 무엇을)</summary>
-  <table><thead><tr><th>시각</th><th>누가</th><th>무엇을</th><th>확장</th><th>내용</th></tr></thead><tbody id="audit"></tbody></table></details>
+  <details><summary class="fold">한 일 기록</summary>
+  <table><thead><tr><th>언제</th><th>누가</th><th>한 일</th><th>PDF 번호</th><th>자세히</th></tr></thead><tbody id="audit"></tbody></table></details>
 </section>
 </div>
 </main>
@@ -131,25 +135,25 @@ input,select,textarea{border-radius:8px;padding:8px 10px}:is(button,input,select
 let csrf='',cur=null,curPage=null,data=null,showText=false,timer=null,hot=0;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const STATUS={uploaded:'올림',extracting:'추출 중',extracted:'검토 중',applied:'검토 중',removed:'검토 중',failed:'실패'};
-const REASON={base:'기본(확장 없음)',apply:'반영',remove:'PDF 빼기',migrate:'옮김',base_changed:'기본 자료 바뀜'};
-const WHY={NO_TEXT_IN_PDF:'글자를 읽을 수 없는 PDF입니다(사진으로 스캔한 PDF일 수 있습니다).',CANCELLED:'멈췄습니다.',TEXT_AS_PRINTED:'원문 그대로 넣은 글은 고칠 수 없습니다. 필요 없으면 삭제하세요.',PDF_TOO_LARGE:'PDF가 30MB를 넘습니다.',INPUT_SIZE_LIMIT:'보낸 내용이 너무 큽니다.',NOT_A_PDF:'PDF 파일이 아닙니다.',PDF_UNREADABLE:'PDF를 열 수 없습니다.',SCOPE_REQUIRED:'학과·연도·전공유형(그 밖의 문서는 자료 이름)을 적으세요.',
- PDF_PAGE_LIMIT:n=>`한 번에 80쪽까지 쓸 수 있습니다(지금 ${n}쪽). '쓸 쪽'에 그 학과의 쪽만 적으세요.`,PAGES_FORMAT:"쓸 쪽은 265-269처럼 적으세요.",PAGES_REVERSED:c=>`쪽 범위의 앞뒤가 바뀌었습니다: ${c}`,PDF_LOCKED:'여는 암호가 걸린 PDF입니다. 암호를 풀어 저장한 뒤 올리세요.',PAGES_OUT_OF_DOCUMENT:n=>`이 PDF는 ${n}쪽까지입니다.`,
+const STATUS={uploaded:'아직 읽지 않음',extracting:'읽는 중',extracted:'쓰지 않음',applied:'쓰지 않음',removed:'쓰지 않음',failed:'실패'};
+const REASON={base:'처음 상태',apply:'PDF 넣음',remove:'PDF 뺌',migrate:'옮김',base_changed:'기본 자료 바뀜'};
+const WHY={NO_TEXT_IN_PDF:'글자를 읽을 수 없는 PDF입니다(사진으로 스캔한 PDF일 수 있습니다).',CANCELLED:'멈췄습니다.',TEXT_AS_PRINTED:'원문 그대로 넣은 글은 고칠 수 없습니다. 필요 없으면 삭제하세요.',PDF_TOO_LARGE:'PDF 파일이 100MB를 넘습니다.',INPUT_SIZE_LIMIT:'PDF 파일이 100MB를 넘습니다.',NOT_A_PDF:'PDF 파일이 아닙니다.',PDF_UNREADABLE:'PDF를 열 수 없습니다.',SCOPE_REQUIRED:'학과·연도·전공유형을 모두 적으세요.',
+ PAGES_FORMAT:"넣을 쪽은 265-269처럼 적으세요.",PAGES_REVERSED:c=>`쪽 범위의 앞뒤가 바뀌었습니다: ${c}`,PDF_LOCKED:'여는 암호가 걸린 PDF입니다. 암호를 풀어 저장한 뒤 올리세요.',PAGES_OUT_OF_DOCUMENT:n=>`이 PDF는 ${n}쪽까지입니다.`,
  // [12-26 F355] 나머지 오류도 영문 이름 그대로 나오던 것
- VERSION_GRAPH_HASH_MISMATCH:'기본 자료가 바뀌기 전에 만든 버전이라 그대로 켤 수 없습니다. 필요한 PDF를 다시 반영하세요.',ALREADY_LIVE:'지금 켜져 있는 버전입니다.',VERSION_NOT_FOUND:'그 버전이 없습니다.',
- NOTHING_APPROVED:'승인한 후보가 없습니다. 후보를 확인해 승인한 뒤 반영하세요.',APPROVED_CANDIDATE_HAS_PROBLEMS:c=>`승인한 후보 ${c}에 막힌 까닭이 있습니다. 고치거나 삭제한 뒤 반영하세요.`,APPROVED_CANDIDATE_INVALID:c=>`승인한 후보 ${c}의 꼴이 맞지 않습니다. 고치거나 삭제하세요.`,
- CANDIDATE_HAS_PROBLEMS:c=>`이 후보는 막힌 까닭이 있어 승인할 수 없습니다: ${c}`,CONFLICTS_WITH_APPROVED:c=>`이미 승인한 후보와 값이 어긋납니다: ${c}`,CANDIDATE_NOT_FOUND:'그 후보가 없습니다. 화면을 새로 고치세요.',
- LAYER_SPEC_PROBLEMS:c=>`반영할 내용이 자료 형식에 맞지 않습니다: ${c}`,LAYER_MERGE_TARGET_MISSING:'붙일 기본 항목이 없습니다. 그 PDF를 다시 추출하세요.',LAYER_NODE_ID_TAKEN:'같은 항목이 이미 있습니다. 그 PDF를 다시 추출하세요.',
- APPLY_NOT_ALLOWED_IN_STATE:'추출이 끝난 PDF만 반영할 수 있습니다.',REVIEW_NOT_ALLOWED_IN_STATE:'추출이 끝난 PDF만 검토할 수 있습니다.',EXTRACTION_NOT_ALLOWED_IN_STATE:'지금은 추출할 수 없는 상태입니다.',
- EXTRACTION_NOT_ALLOWED_WHILE_LIVE:'답변에 쓰고 있는 PDF입니다. 먼저 뺀 뒤 다시 추출하세요.',EXTRACTION_RUNNING:'다른 PDF를 추출하고 있습니다. 끝난 뒤 다시 하세요.',NOT_EXTRACTING:'추출하고 있지 않습니다.',
+ VERSION_GRAPH_HASH_MISMATCH:'기본 자료가 바뀌기 전의 상태라 되돌릴 수 없습니다. 필요한 PDF를 다시 넣으세요.',ALREADY_LIVE:'이미 그 상태입니다.',VERSION_NOT_FOUND:'그 상태를 찾을 수 없습니다.',
+ NOTHING_APPROVED:"쓰기로 고른 내용이 없습니다. '확인하기'에서 먼저 골라 주세요.",APPROVED_CANDIDATE_HAS_PROBLEMS:c=>`쓰기로 한 내용 ${c}에 문제가 있습니다. 고치거나 뺀 뒤 다시 넣으세요.`,APPROVED_CANDIDATE_INVALID:c=>`쓰기로 한 내용 ${c}에 문제가 있습니다. 고치거나 빼세요.`,
+ CANDIDATE_HAS_PROBLEMS:c=>`이 내용은 쓸 수 없습니다: ${c}`,CONFLICTS_WITH_APPROVED:c=>`이미 쓰기로 한 내용과 값이 다릅니다: ${c}`,CANDIDATE_NOT_FOUND:'그 내용이 없습니다. 화면을 새로 고치세요.',
+ LAYER_SPEC_PROBLEMS:c=>`이 내용은 넣을 수 없습니다: ${c}`,LAYER_MERGE_TARGET_MISSING:'그 PDF를 다시 읽어 주세요.',LAYER_NODE_ID_TAKEN:'같은 내용이 이미 있습니다. 그 PDF를 다시 읽어 주세요.',
+ APPLY_NOT_ALLOWED_IN_STATE:'아직 다 읽지 않은 PDF입니다.',REVIEW_NOT_ALLOWED_IN_STATE:'아직 다 읽지 않은 PDF입니다.',EXTRACTION_NOT_ALLOWED_IN_STATE:'지금은 읽을 수 없는 상태입니다.',
+ EXTRACTION_NOT_ALLOWED_WHILE_LIVE:'지금 쓰고 있는 PDF입니다. 먼저 빼 주세요.',EXTRACTION_RUNNING:'다른 PDF를 읽고 있습니다. 끝난 뒤 다시 하세요.',NOT_EXTRACTING:'읽고 있는 PDF가 아닙니다.',
  NOT_ACTIVE:'답변에 쓰고 있지 않은 PDF입니다.',EXTENSION_NOT_FOUND:'그 PDF가 없습니다. 화면을 새로 고치세요.',PAGE_NOT_FOUND:'그 쪽이 없습니다.',PAGE_OUT_OF_DOCUMENT:'이 PDF에 없는 쪽입니다.',
  EDIT_FIELDS:'고친 내용의 칸 이름이 맞지 않습니다.',OPEN_FIELDS:'대상·세부·원문 구절을 모두 적으세요.',OPEN_CLAIM_PROBLEMS:c=>`적은 내용을 확인하세요: ${c}`,OPEN_BUT_ALREADY_SETTLED:'이미 값이 정해진 항목입니다.',
  TABLE_NOT_FOUND:'그 표가 없습니다.',TABLE_TITLE_REQUIRED:'표 제목을 적으세요.',TABLE_IS_CATALOG:'과목 표는 이렇게 다시 읽지 않습니다.',TABLE_HEAD_RANGE:'머리 줄 수나 줄 이름 칸 수가 표보다 큽니다.',TABLE_GRID_BROKEN:'이 표의 줄·칸을 다시 나누지 못했습니다.',
  LOGIN:'로그인이 풀렸습니다. 다시 로그인하세요.',LOGIN_REQUIRED:'다시 로그인하세요.',CSRF:'화면을 새로 고친 뒤 다시 하세요.'};
 const why=t=>{const [c,...n]=String(t).split(':'),w=WHY[c];return w?(typeof w==='string'?w:w(n.join(':'))):t;};
 const spans=n=>n.reduce((a,p)=>{const l=a[a.length-1];if(l&&l[1]===p-1)l[1]=p;else a.push([p,p]);return a;},[]).map(([a,b])=>a===b?a:a+'-'+b).join(', ');
-const ACTION={auto_approve:'자동 승인',auto_failed:'자동으로 넣지 못함',login:'로그인',logout:'로그아웃',login_failed:'로그인 실패',upload:'PDF 올림',extract_start:'추출 시작',extract_done:'추출 끝',extract_failed:'추출 실패',
- candidate_approve:'후보 승인',candidate_delete:'후보 삭제',candidate_restore:'후보 되살림',candidate_edit:'후보 수정',candidate_add:'정하지 않음 더함',table_approve:'표째 승인',table_delete:'표째 삭제',table_restore:'표째 되살림',table_title:'표 제목 고침',table_read:'표 다시 읽기',extract_cancel:'추출 멈춤 요청',extract_cancelled:'추출 멈춤',apply:'반영',remove:'PDF 빼기',rollback:'되돌리기',base_changed:'기본 자료 바뀜'};
+const ACTION={auto_approve:'읽은 내용 쓰기로 함',auto_failed:'넣지 못함',login:'로그인',logout:'로그아웃',login_failed:'로그인 실패',upload:'PDF 올림',extract_start:'읽기 시작',extract_done:'다 읽음',extract_failed:'읽지 못함',
+ candidate_approve:'내용 쓰기로 함',candidate_delete:'내용 뺌',candidate_restore:'내용 되살림',candidate_edit:'내용 고침',candidate_add:'정해져 있지 않음 적음',table_approve:'표 쓰기로 함',table_delete:'표 뺌',table_restore:'표 되살림',table_title:'표 제목 고침',table_read:'표 다시 읽기',extract_cancel:'읽기 멈춤 누름',extract_cancelled:'읽기 멈춤',apply:'답변에 넣음',remove:'PDF 뺌',rollback:'예전 상태로 되돌림',base_changed:'기본 자료 바뀜'};
 async function api(path,opt={}){const h=Object.assign({},opt.headers||{});if(opt.method==='POST')h['X-CSRF-Token']=csrf;
  if(opt.json!==undefined){h['Content-Type']='application/json';opt.body=JSON.stringify(opt.json);}
  const r=await fetch(path,{method:opt.method||'GET',headers:h,body:opt.body,credentials:'same-origin'});let j={};try{j=await r.json()}catch(e){}
@@ -161,68 +165,65 @@ $('lp').onkeydown=e=>{if(e.key==='Enter')$('lb').click()};
 $('logout').onclick=async()=>{try{await api('/admin/api/logout',{method:'POST'})}catch(e){} showLogin();};
 function start(user){$('login').hidden=true;$('app').hidden=false;$('logout').hidden=false;$('who').textContent=user+' 로그인';refresh();}
 async function boot(){try{const s=await api('/admin/api/session');csrf=s.csrf;start(s.user);}catch(e){showLogin();}}
-function progressText(p){if(!p)return '';const w=p.waiting==='STUDENT'?'학생 질문을 먼저 처리하느라 기다리는 중':p.waiting==='MODEL'?'답변 모델이 준비될 때까지 기다리는 중':'';
- return ` <span class="small muted">${esc(p.stage||'')}</span>${w?`<div class="small warnline">${w}</div>`:''}${p.yields||p.waited>=5?`<div class="small muted">학생 질문에 비켜 준 횟수 ${p.yields||0} · 기다린 시간 ${Math.round(p.waited||0)}초</div>`:''}`;}
+function progressText(p){if(!p)return '';const w=p.waiting==='STUDENT'?'학생 질문에 먼저 답하느라 잠시 기다리는 중':p.waiting==='MODEL'?'챗봇이 준비될 때까지 기다리는 중':'';
+ return `<div class="small muted">${p.total?`${p.total}쪽 가운데 ${Math.min(p.done||0,p.total)}쪽`:''}</div>${w?`<div class="small warnline">${w}</div>`:''}`;}
 async function refresh(){const s=await api('/admin/api/state');data=s;
  if(!$('o_k').options.length){$('o_k').innerHTML=s.claim_words.kinds.map(k=>`<option>${esc(k)}</option>`).join('');$('o_r').innerHTML=s.claim_words.relations.map(k=>`<option>${esc(k)}</option>`).join('');}
  if(!$('sd').value){$('sd').value=s.base_curriculum['학과'];$('sy').value=s.base_curriculum['연도'];$('sk').value=s.base_curriculum['전공유형'];}
- const sv=s.serving||{};$('serving').innerHTML=`<span class="chip st-${esc(sv.status)}">${sv.status==='READY'?'답변에 반영됨':sv.status==='BUILDING'?'그래프 다시 만드는 중(준비 질문 포함)':esc(sv.status)}</span>
-  <span class="small">켜진 버전 <b>${esc(s.registry.live)}</b> · 판 ${esc(s.registry.generation)} · 켜진 PDF ${s.registry.active.length}개</span>${sv.error?`<div class="prob">${esc(sv.error)}</div>`:''}
-  <div class="small muted" style="margin-top:6px">교육과정: ${s.curricula.map(c=>esc(c['이름'])+(c['추가 자료']?' (추가 자료로 등록)':'')).join(' · ')}</div>`;
- $('exts').innerHTML=s.extensions.map(m=>{const c=m.counts||{},pr=progressText(m.progress);
-  const ex=m.extraction&&m.extraction.error?`<div class="prob small">${esc(m.extraction.error)}</div>`:m.extraction?`<div class="small muted">모델 호출 ${m.extraction.calls}번 · ${m.extraction.seconds}초 · 주장 ${m.extraction.claims} · 과목 ${m.extraction.courses}${m.extraction.texts?' · 글 '+m.extraction.texts:''} · 막힘 ${m.extraction.blocked}${m.extraction.tables!==undefined?' · 표 '+m.extraction.tables+'개(못 읽음 '+m.extraction.tables_unread+')':''}${m.extraction.text_unread?' · 다 읽지 못한 글 '+m.extraction.text_unread:''}${m.extraction.yields?' · 학생 질문에 비켜 줌 '+m.extraction.yields+'번':''}</div>`:'';
-  const au=!m.auto||m.auto.state==='done'&&!m.active?'':`<div class="small ${m.auto.state==='failed'?'prob':'muted'}">${m.auto.state==='done'?`자동으로 넣음 ${m.auto.put}개${m.auto.left?` · 확인이 필요해 남긴 것 ${m.auto.left}개('검토'에서 볼 수 있음)`:''}`:m.auto.state==='failed'?'자동으로 넣지 못함: '+esc(why(m.auto.error)):'자동으로 넣는 중…'}</div>`;
-  return `<tr><td><b>${esc(m.title)}</b><div class="small muted">${esc(m.filename)} · ${esc(m.sha256.slice(0,12))}… · ${esc(m.created_by)}</div></td>
-  <td>${esc(m.curriculum['이름'])}<div class="small muted">${esc(m.curriculum.id)}</div></td><td>${m.pages}${m.page_numbers?`<div class="small muted">원본 ${spans(m.page_numbers)}쪽</div>`:''}</td>
-  <td><span class="chip st-${esc(m.status)}">${m.active?'쓰는 중':m.status==='uploaded'&&m.auto&&m.auto.state==='running'?'넣는 중':STATUS[m.status]||esc(m.status)}</span>${pr}${ex}${au}</td>
-  <td>${c.pending||0} · <b>${c.approved||0}</b> · ${c.deleted||0}</td><td>${m.active?'<b style="color:var(--ok)">예</b>':'아니오'}</td>
-  <td class="acts">${m.status==='extracting'?`<button data-c="${m.id}">추출 멈추기</button>`:''}<button data-x="${m.id}" data-again="${['uploaded','failed'].includes(m.status)?'':'1'}" ${['uploaded','failed','extracted','applied','removed'].includes(m.status)&&!m.active?'':'disabled'}>${['uploaded','failed'].includes(m.status)?'추출':'다시 추출'}</button>
-  ${!m.active&&m.status!=='extracting'?`<button data-u="${m.id}">자동으로 넣기</button>`:''}<button data-r="${m.id}" ${['extracted','applied','removed'].includes(m.status)?'':'disabled'}>검토</button>
-  <button class="pri" data-a="${m.id}" ${['extracted','applied','removed'].includes(m.status)&&c.approved?'':'disabled'}>${m.active?'다시 반영':'반영'}</button>
-  <button class="danger" data-d="${m.id}" ${m.active?'':'disabled'}>PDF 빼기</button></td></tr>`}).join('')||'<tr><td colspan="7" class="muted">아직 올린 PDF가 없습니다.</td></tr>';
+ const sv=s.serving||{},using=s.extensions.filter(m=>m.active);$('serving').innerHTML=`<span class="chip st-${sv.status==='READY'?'applied':esc(sv.status)}">${sv.status==='READY'?'정상':sv.status==='BUILDING'?'바뀐 내용을 준비하는 중':'문제가 생김'}</span>
+  <span>${using.length?`기본 자료와 PDF ${using.length}개로 답하고 있습니다.`:'기본 자료(2026 컴퓨터공학과)로 답하고 있습니다.'}</span>${sv.error?`<div class="prob">${esc(sv.error)}</div>`:''}`;
+ $('exts').innerHTML=[...s.extensions].reverse().map(m=>{const c=m.counts||{},auto=m.auto&&m.auto.state,run=m.status==='extracting'||['running','applying'].includes(auto),pr=run?progressText(m.progress):'',made=['extracted','applied','removed'].includes(m.status);
+  const bad=m.extraction&&m.extraction.error?m.extraction.error:auto==='failed'&&!m.active?why(m.auto.error):'';
+  const say=run?'읽는 중':m.active?'답변에 쓰는 중':STATUS[m.status]||m.status,where=m.scope['더하기']||!m.scope['따로']&&m.curriculum.id===s.base_curriculum.id?'지금 챗봇에 더함':`따로: ${m.curriculum['이름']}`;
+  return `<tr><td><b>${esc(m.title)}</b></td><td>${esc(where)}</td><td>${m.page_numbers?spans(m.page_numbers):'전체 '+m.pages}쪽</td>
+  <td><span class="chip st-${m.active?'applied':bad?'failed':run?'extracting':'removed'}">${esc(say)}</span>${pr}${bad?`<div class="prob small">${esc(bad)}</div>`:''}${m.active&&m.auto&&m.auto.left?`<div class="small muted">확인이 필요해 빼 둔 내용 ${m.auto.left}개</div>`:''}</td>
+  <td class="acts">${run?`<button data-c="${m.id}">멈추기</button>`:''}${!run&&!m.active?`<button class="pri" data-u="${m.id}">바로 넣기</button>`:''}${!run&&!m.active&&!auto?`<button data-x="${m.id}" data-again="${made?'1':''}">${made?'다시 읽기':'읽기'}</button>`:''}${made&&!run?`<button data-r="${m.id}">${auto?'내용 보기':'확인하기'}</button>`:''}${made&&!run&&c.approved&&!auto?`<button data-a="${m.id}">답변에 넣기</button>`:''}${m.active?`<button class="danger" data-d="${m.id}">빼기</button>`:''}</td></tr>`}).join('')||'<tr><td colspan="5" class="muted">아직 넣은 PDF가 없습니다.</td></tr>';
  $('audit').innerHTML=s.audit.slice(0,80).map(a=>`<tr><td class="small">${esc(a.at)}</td><td>${esc(a.user)}</td><td>${ACTION[a.action]||esc(a.action)}</td><td class="small">${esc(a.ext_id||'')}</td>
-  <td class="small muted">${esc(a.cid||'')} ${a.after?esc(JSON.stringify(a.after)).slice(0,160):''}${a.action==='apply'?'주장 '+a.claims+' · 새 항목 '+a.nodes+' · 기존 항목에 붙임 '+(a.merged||[]).length:''}${a.action==='extract_done'?'주장 '+a.claims+' · 과목 '+a.courses+' · 막힘 '+a.blocked+' · 모델 '+a.calls+'번 · '+a.seconds+'초':''}${a.version?' · 버전 '+esc(a.version):''}${a.previous?' (그전 '+esc(a.previous)+')':''}${a.generation!==undefined?' · 판 '+a.generation:''}${a.reason?esc(a.reason):''}</td></tr>`).join('');
- document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>act(b.dataset.x,'extract',b.dataset.again?'다시 추출할까요? 지금 후보와 검토(승인·수정·삭제)는 새 후보로 바뀝니다. 로컬 모델을 씁니다(쪽마다 수십 초).':'추출을 시작할까요? 로컬 모델을 씁니다(쪽마다 수십 초).'));
- document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>act(b.dataset.u,'auto','이 PDF를 다시 읽어 바로 답변에 넣을까요? 앞서 검토한 내용은 새로 읽은 것으로 바뀝니다.'));
- document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>act(b.dataset.c,'cancel','추출을 멈출까요? 이번에 뽑던 것은 버리고 추출 전 상태로 돌아갑니다.'));
+  <td class="small muted">${esc(a.cid||'')} ${a.after?esc(JSON.stringify(a.after)).slice(0,160):''}${a.action==='apply'?'내용 '+a.claims+'개':''}${a.action==='extract_done'?'내용 '+a.claims+'개 · 과목 '+a.courses+'개 · '+Math.round(a.seconds)+'초':''}${a.reason?esc(a.reason):''}</td></tr>`).join('');
+ document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>act(b.dataset.x,'extract',b.dataset.again?'처음부터 다시 읽을까요? 골라 둔 내용은 지워집니다.':'이 PDF를 읽을까요? 한 쪽에 수십 초씩 걸립니다.'));
+ document.querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>act(b.dataset.u,'auto','이 PDF를 답변에 넣을까요?'));
+ document.querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>act(b.dataset.c,'cancel','읽기를 멈출까요?'));
  document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>openReview(b.dataset.r));
- document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>act(b.dataset.a,'apply','승인한 후보를 답변에 반영할까요?'));
- document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>act(b.dataset.d,'remove','이 PDF만 뺀 새 그래프 버전을 만들어 켤까요? 다른 PDF는 그대로 남습니다.'));
+ document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>act(b.dataset.a,'apply','고른 내용을 답변에 넣을까요?'));
+ document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>act(b.dataset.d,'remove','이 PDF를 뺄까요? 답변이 넣기 전으로 돌아갑니다. 다시 넣을 수 있습니다.'));
  const T=x=>new Date(x*1000).toLocaleString('ko-KR',{hour12:false});
- $('vers').innerHTML=(s.versions||[]).map(v=>`<tr${v.live?' style="background:#eef7f0"':''}><td><b>${esc(v.id)}</b>${v.live?' <span class="chip st-applied">켜짐</span>':''}</td>
-  <td class="small">${esc(v.created_at_text||T(v.created_at))}<div class="muted">${esc(v.created_by)}</div></td><td class="small">${REASON[v.reason]||esc(v.reason)}<div class="muted">${esc(v.note||'')}</div></td>
-  <td class="small">${v.extensions.length?v.extensions.map(e=>esc(e.title)).join('<br>'):'<span class="muted">없음(기본 그래프)</span>'}</td>
-  <td class="small muted">${Object.entries(v.graphs).map(([k,g])=>esc(k)+' '+esc(g.sha256.slice(0,10))+'…').join('<br>')}</td>
-  <td>${v.live?'':`<button data-v="${esc(v.id)}">이 버전으로 되돌리기</button>`}</td></tr>`).join('');
- document.querySelectorAll('[data-v]').forEach(b=>b.onclick=async()=>{if(!confirm(b.dataset.v+' 버전을 그대로 다시 켤까요? 답변이 그 버전 그래프로 바뀝니다.'))return;
+ $('vers').innerHTML=(s.versions||[]).map(v=>`<tr${v.live?' style="background:#eef7f0"':''}><td class="small" title="${esc(v.id)}">${esc(v.created_at_text||T(v.created_at))}</td><td>${REASON[v.reason]||esc(v.reason)}</td>
+  <td>${v.extensions.length?v.extensions.map(e=>esc(e.title)).join('<br>'):'<span class="muted">없음</span>'}</td><td>${v.live?'<span class="chip st-applied">지금</span>':`<button data-v="${esc(v.id)}">이때로 되돌리기</button>`}</td></tr>`).join('');
+ document.querySelectorAll('[data-v]').forEach(b=>b.onclick=async()=>{if(!confirm('그때 상태로 되돌릴까요?'))return;
   try{await api(`/admin/api/version/${b.dataset.v}/activate`,{method:'POST'});}catch(e){alert('실패: '+why(e.message));}refresh();});
  const busy=s.extensions.some(m=>m.status==='extracting'||m.auto&&['running','applying'].includes(m.auto.state))||sv.status==='BUILDING'||Date.now()<hot;clearTimeout(timer);if(busy)timer=setTimeout(()=>refresh().then(()=>cur&&openReview(cur,true)),2000);}
 async function act(id,what,ask){if(!confirm(ask))return;hot=Date.now()+8000;try{await api(`/admin/api/ext/${id}/${what}`,{method:'POST'});}catch(e){alert('실패: '+why(e.message));}refresh();if(cur===id)openReview(id,true);}
-const HOW={a:'자동: 표는 줄·칸 그대로, 글은 원문 그대로 바로 넣습니다. 사람이 확인하지 않은 내용이니 넣은 뒤 몇 가지 물어보세요.',m:"직접 검토: 후보를 원문과 나란히 보고 승인한 것만 넣습니다. 학과·연도·전공유형이 기본 자료와 같으면 기본 자료에 더해집니다."};
-const form=()=>{const doc=$('kind').value==='d';document.querySelectorAll('.k-c').forEach(x=>x.hidden=doc);document.querySelectorAll('.k-d').forEach(x=>x.hidden=!doc);$('howmsg').textContent=HOW[$('how').value];};
-$('kind').onchange=$('how').onchange=form;form();
+const picked=()=>document.querySelector('[name=where]:checked').value;
+const form=()=>{const own=picked()==='own',doc=$('kind').value==='d';document.querySelector('.k-own').hidden=!own;document.querySelectorAll('.k-c').forEach(x=>x.hidden=doc);document.querySelectorAll('.k-d').forEach(x=>x.hidden=!doc);};
+document.querySelectorAll('[name=where]').forEach(x=>x.onchange=form);$('kind').onchange=form;form();
 $('file').onchange=()=>{const f=$('file').files[0];if(f&&!$('sn').value)$('sn').value=f.name.replace(/\.pdf$/i,'').slice(0,40);};
 $('up').onclick=async()=>{const f=$('file').files[0];if(!f){$('upmsg').textContent='PDF 파일을 고르세요.';return;}
- $('upmsg').textContent='올리는 중…';try{const m=await api('/admin/api/upload',{method:'POST',body:await f.arrayBuffer(),headers:{'Content-Type':'application/pdf','X-File-Name':encodeURIComponent(f.name),
- 'X-Scope':encodeURIComponent(JSON.stringify({...($('kind').value==='d'?{'문서':$('sn').value.trim()||f.name.replace(/\.pdf$/i,'').slice(0,40)}:{'학과':$('sd').value,'연도':$('sy').value,'전공유형':$('sk').value,...($('how').value==='a'?{'따로':true}:{})}),...($('sp').value.trim()?{'쪽':$('sp').value.trim()}:{})}))}});$('upmsg').textContent=`올림: ${m.title} (${m.page_numbers?'원본 '+spans(m.page_numbers)+'쪽, ':''}${m.pages}쪽)`+($('how').value==='a'?' — 자동으로 넣고 있습니다. 1분쯤 걸립니다.':" — '추출'을 누르세요.");$('file').value='';$('sn').value='';if($('how').value==='a'){await api('/admin/api/ext/'+m.id+'/auto',{method:'POST'});hot=Date.now()+4000;}$('sp').value='';refresh();}
- catch(e){$('upmsg').textContent='실패: '+why(e.message);}};
+ const auto=$('how').value==='a',own=picked()==='own',name=$('sn').value.trim()||f.name.replace(/\.pdf$/i,'').slice(0,40),b=data.base_curriculum;
+ const scope=own?($('kind').value==='d'?{'문서':name}:{'학과':$('sd').value,'연도':$('sy').value,'전공유형':$('sk').value,'따로':true}):auto?{'문서':name,'더하기':true}:{'학과':b['학과'],'연도':b['연도'],'전공유형':b['전공유형']};
+ if($('sp').value.trim())scope['쪽']=$('sp').value.trim();
+ $('up').disabled=true;$('upmsg').textContent='올리는 중…';
+ try{const m=await api('/admin/api/upload',{method:'POST',body:await f.arrayBuffer(),headers:{'Content-Type':'application/pdf','X-File-Name':encodeURIComponent(f.name),'X-Scope':encodeURIComponent(JSON.stringify(scope))}});
+  if(auto){await api('/admin/api/ext/'+m.id+'/auto',{method:'POST'});hot=Date.now()+4000;}
+  $('upmsg').textContent=auto?`'${m.title}' ${m.pages}쪽을 넣고 있습니다. 아래에서 '답변에 쓰는 중'으로 바뀌면 끝입니다.`:`'${m.title}'을 올렸습니다. 아래에서 '읽기'를 누르세요.`;
+  $('file').value='';$('sn').value='';$('sp').value='';refresh();}
+ catch(e){$('upmsg').textContent='넣지 못했습니다: '+why(e.message);}finally{$('up').disabled=false;}};
 async function openReview(id,keep){cur=id;const r=await api('/admin/api/ext/'+id);const m=r.meta,cs=r.candidates;$('rev').hidden=false;
- $('revt').textContent='검토: '+m.title;const pages=m.page_numbers||Array.from({length:m.pages},(_,i)=>i+1),withc=cs.map(c=>c.page).sort((a,b)=>a-b);if(!keep||!pages.includes(curPage))curPage=withc[0]||pages[0];
+ $('revt').textContent='확인하기: '+m.title;const pages=m.page_numbers||Array.from({length:m.pages},(_,i)=>i+1),withc=cs.map(c=>c.page).sort((a,b)=>a-b);if(!keep||!pages.includes(curPage))curPage=withc[0]||pages[0];
  const editable=['extracted','applied','removed'].includes(m.status);
- $('revinfo').innerHTML=`${STATUS[m.status]||m.status} · 후보 ${cs.length}개 · ${editable?'승인·삭제·수정할 수 있습니다.'+(r.active?' 지금 켜진 버전에는 반영할 때의 층이 고정돼 있어, 고친 내용은 \'다시 반영\'해야 새 버전으로 들어갑니다.':''):'지금은 바꿀 수 없습니다.'}${(m.apply_notes||[]).length?'<br>반영 알림: '+m.apply_notes.map(n=>esc(n['후보']+' '+n['알림'])).join(' / '):''}`;
+ $('revinfo').innerHTML=`${STATUS[m.status]||m.status} · 읽은 내용 ${cs.length}개 · ${editable?'원문과 견줘 보고 쓸 것과 뺄 것을 고르세요.'+(r.active?' 고친 뒤에는 \'답변에 넣기\'를 다시 눌러야 바뀝니다.':''):'지금은 바꿀 수 없습니다.'}${(m.apply_notes||[]).length?'<br>알림: '+m.apply_notes.map(n=>esc(n['후보']+' '+n['알림'])).join(' / '):''}`;
  $('pager').innerHTML=pages.map(p=>{const n=cs.filter(c=>c.page===p),a=n.filter(c=>c.status==='approved').length,w=n.filter(c=>c.status==='pending').length;
-  return `<button class="${p===curPage?'on':''}" data-p="${p}">${p}쪽 <span class="small">(${a}/${n.length}${w?' · 대기 '+w:''})</span></button>`}).join('');
+  return `<button class="${p===curPage?'on':''}" data-p="${p}">${p}쪽 <span class="small">(${a}/${n.length})</span></button>`}).join('');
  document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{curPage=+b.dataset.p;openReview(id,true)});
  if(showText){const t=await api(`/admin/api/ext/${id}/text/${curPage}`);$('pagebox').innerHTML=`<pre style="white-space:pre-wrap;padding:10px;margin:0;font-size:12px">${esc(t.text||'')}</pre>`;}
  else $('pagebox').innerHTML=`<img alt="${curPage}쪽 원문" src="/admin/api/ext/${id}/page/${curPage}.png">`;
  $('openbox').hidden=!editable;$('o_add').onclick=async()=>{$('o_msg').textContent='';try{const c=await api(`/admin/api/ext/${id}/open`,{method:'POST',json:{page:curPage,data:{'대상':$('o_t').value,'대상 종류':$('o_k').value,'관계':$('o_r').value,'세부':$('o_d').value,'원문':$('o_q').value}}});
-   $('o_msg').textContent=c.cid+' 더함 — 승인하면 반영에 들어갑니다';for(const x of ['o_t','o_d','o_q'])$(x).value='';openReview(id,true);refresh();}catch(e){$('o_msg').textContent='실패: '+why(e.message);}};
- $('bulkok').disabled=!editable;$('bulkok').onclick=async()=>{const j=await api(`/admin/api/ext/${id}/bulk`,{method:'POST',json:{action:'approve',page:curPage}});$('revmsg').textContent=j.done.length+'개 승인';openReview(id,true);refresh();};
+   $('o_msg').textContent='적어 둠 — 아래에서 \'쓰기\'를 누르면 들어갑니다';for(const x of ['o_t','o_d','o_q'])$(x).value='';openReview(id,true);refresh();}catch(e){$('o_msg').textContent='실패: '+why(e.message);}};
+ $('bulkok').disabled=!editable;$('bulkok').onclick=async()=>{const j=await api(`/admin/api/ext/${id}/bulk`,{method:'POST',json:{action:'approve',page:curPage}});$('revmsg').textContent=j.done.length+'개를 쓰기로 했습니다';openReview(id,true);refresh();};
  const tabs=(r.tables||[]).filter(t=>t.page===curPage),bad=(r.unread||[]).filter(u=>u.page===curPage),left=(r.left||[]).filter(u=>u.page===curPage),own=c=>c.table&&tabs.some(t=>t.index===c.table.index);
  $('cards').innerHTML=(bad.map(u=>`<div class="tablecard unread"><h3>이 부분을 다 읽지 못함 <span class="chip">${esc(u.title||'제목 없음')}</span></h3><div class="small warnline">${esc(u.why)}</div><div class="quote">${esc(u.text)}</div></div>`).join('')
-  +(left.length?`<div class="tablecard"><h3>읽지 않은 글</h3><div class="small muted">이 쪽에 인쇄돼 있지만 표에도 아래 글 후보에도 없는 글입니다. 답변에 쓰이지 않습니다.</div>${left.map(u=>`<div class="small warnline">${esc(u.why)}</div><div class="quote" style="white-space:pre-line">${esc(u.lines.join('\n'))}</div>`).join('')}</div>`:'')
+  +(left.length?`<div class="tablecard"><h3>읽지 않은 글</h3><div class="small muted">이 글은 답변에 쓰이지 않습니다.</div>${left.map(u=>`<div class="small warnline">${esc(u.why)}</div><div class="quote" style="white-space:pre-line">${esc(u.lines.join('\n'))}</div>`).join('')}</div>`:'')
   +tabs.map(t=>tableCard(t,cs.filter(c=>c.page===curPage&&c.table&&c.table.index===t.index),editable)).join('')
-  +cs.filter(c=>c.page===curPage&&!own(c)).map(c=>card(c,editable)).join(''))||'<div class="muted">이 쪽에는 후보가 없습니다.</div>';
+  +cs.filter(c=>c.page===curPage&&!own(c)).map(c=>card(c,editable)).join(''))||'<div class="muted">이 쪽에는 읽은 내용이 없습니다.</div>';
  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=async()=>{const [i,a]=b.dataset.tab.split('|'),body={page:curPage,index:+i,action:a};
   if(a==='title'||a==='read')body.title=$('tt_'+i).value;if(a==='read'){body.hr=+$('th_'+i).value;body.hc=+$('tc_'+i).value;}
   try{const j=await api(`/admin/api/ext/${id}/table`,{method:'POST',json:body});$('revmsg').textContent=j.done.length+'줄 처리';}catch(e){alert('실패: '+why(e.message));}openReview(id,true);refresh();});
@@ -234,17 +235,17 @@ async function openReview(id,keep){cur=id;const r=await api('/admin/api/ext/'+id
 }
 $('showtxt').onclick=()=>{showText=!showText;$('showtxt').textContent=showText?'쪽 그림 보기':'쪽 글자 보기';cur&&openReview(cur,true);};
 function tableCard(t,cs,editable){const live=cs.filter(c=>c.status!=='deleted').length,wait=cs.filter(c=>c.status==='pending').length,bad=t.kind==='읽지 못함';
- const head=`<h3><span class="chip">표</span>${esc(t.title||'제목 없음')} <span class="chip">${esc(t.kind)}</span>${cs.length?`<span class="small muted">줄 ${cs.length} · 대기 ${wait}</span>`:''}</h3>`;
- if(t.kind==='과목 편성표'&&!cs.length)return `<div class="tablecard">${head}<div class="small muted">줄마다 과목 행 후보로 들어 있습니다(아래).</div></div>`;
+ const head=`<h3><span class="chip">표</span>${esc(t.title||'제목 없음')} <span class="chip">${esc(t.kind)}</span>${cs.length?`<span class="small muted">${cs.length}줄</span>`:''}</h3>`;
+ if(t.kind==='과목 편성표'&&!cs.length)return `<div class="tablecard">${head}<div class="small muted">과목마다 아래에 하나씩 있습니다.</div></div>`;
  const tools=editable&&t.kind!=='과목 편성표'?`<div class="row" style="margin-top:6px"><label>표 제목<input id="tt_${t.index}" size="34" value="${esc(t.title||'')}"></label>${cs.length?`<button data-tab="${t.index}|title">제목 고치기</button>`:''}
   <label>머리 줄 수<input id="th_${t.index}" size="3" value="${t.hr??0}"></label><label>줄 이름 칸 수<input id="tc_${t.index}" size="3" value="${t.hc??1}"></label><button data-tab="${t.index}|read">이대로 ${bad?'':'다시 '}읽기</button></div>`:'';
  if(bad&&!cs.length)return `<div class="tablecard unread">${head}<div class="small warnline">읽지 못한 표(${t.rows}줄 ${t.cols}칸): ${esc(t.why)}. 원문 그림을 보고 머리 줄 수와 줄 이름 칸 수를 적으면 프로그램이 그대로 읽습니다.</div>${tools}</div>`;
- const rows=cs.map(c=>`<tr class="${c.status}"><td><b>${esc(c.data['세부']||'')}</b>${c.table.outside?'<div class="small warnline">올린 범위 밖 — 값은 답에 쓰지 않음</div>':''}</td>
+ const rows=cs.map(c=>`<tr class="${c.status}"><td><b>${esc(c.data['세부']||'')}</b>${c.table.outside?'<div class="small warnline">다른 학과의 줄이라 답에 쓰지 않음</div>':''}</td>
   <td>${esc(c.data['값'])}${(c.problems||[]).map(p=>`<div class="prob">막힘: ${esc(p)}</div>`).join('')}${(c.warnings||[]).map(p=>`<div class="warnline">알림: ${esc(p)}</div>`).join('')}
   ${editable?`<div class="edit" id="e_${c.cid}" hidden><textarea id="t_${c.cid}" rows="6">${esc(JSON.stringify({'세부':c.data['세부'],'값':c.data['값']},null,1))}</textarea><button class="pri" data-save="${c.cid}">고친 값 저장(다시 검사)</button></div>`:''}</td>
-  <td class="rowacts">${c.edited?'<span class="small muted">수정함 </span>':''}${editable?`${c.status!=='approved'&&c.status!=='deleted'?`<button data-act="${c.cid}|approve" ${(c.problems||[]).length?'disabled':''}>승인</button>`:c.status==='approved'?'승인 ':''}<button data-act="${c.cid}|edit">고치기</button>${c.status!=='deleted'?`<button class="danger" data-act="${c.cid}|delete">빼기</button>`:`<button data-act="${c.cid}|restore">되살리기</button>`}`:''}</td></tr>`).join('');
+  <td class="rowacts">${c.edited?'<span class="small muted">수정함 </span>':''}${editable?`${c.status!=='approved'&&c.status!=='deleted'?`<button data-act="${c.cid}|approve" ${(c.problems||[]).length?'disabled':''}>쓰기</button>`:c.status==='approved'?'쓰는 중 ':''}<button data-act="${c.cid}|edit">고치기</button>${c.status!=='deleted'?`<button class="danger" data-act="${c.cid}|delete">빼기</button>`:`<button data-act="${c.cid}|restore">되살리기</button>`}`:''}</td></tr>`).join('');
  return `<div class="tablecard">${head}${t.note?`<div class="small muted">표 위 글: ${esc(t.note)}</div>`:''}<table><thead><tr><th style="width:26%">줄</th><th>칸 이름: 값</th><th></th></tr></thead><tbody>${rows}</tbody></table>
- ${editable?`<div class="acts"><button class="pri" data-tab="${t.index}|approve" ${wait?'':'disabled'}>이 표 승인(대기 ${wait}줄)</button><button class="danger" data-tab="${t.index}|delete" ${live?'':'disabled'}>이 표 빼기</button>${live<cs.length?`<button data-tab="${t.index}|restore">뺀 줄 되살리기</button>`:''}</div>`:''}${tools}</div>`;}
+ ${editable?`<div class="acts"><button class="pri" data-tab="${t.index}|approve" ${wait?'':'disabled'}>이 표 쓰기</button><button class="danger" data-tab="${t.index}|delete" ${live?'':'disabled'}>이 표 빼기</button>${live<cs.length?`<button data-tab="${t.index}|restore">뺀 줄 되살리기</button>`:''}</div>`:''}${tools}</div>`;}
 function card(c,editable){const d=c.data;let body;
  if(c.type==='claim'){const open=d['해결']==='원문이 정하지 않음',v=open?'원문이 정하지 않음':Array.isArray(d['값'])?d['값'].join(' · '):String(d['값']);
   body=`<div class="kv"><div>대상</div><div><b>${esc(d['대상'])}</b> <span class="chip">${esc(d['대상 종류'])}</span></div>
@@ -252,11 +253,11 @@ function card(c,editable){const d=c.data;let body;
   ${open?'':`<div>양상</div><div>${esc(d['양상'])}</div>`}${(d['조건']||[]).length?`<div>조건</div><div>${d['조건'].map(esc).join(', ')}</div>`:''}</div><div class="quote">${esc(d['원문'])}</div>`;}
  else if(c.type==='text')body=`<div class="kv"><div>제목</div><div><b>${esc(d['제목'])}</b></div></div><div class="quote">${esc(d['원문'])}</div>`;
  else{body=`<div class="kv">${Object.entries(d).filter(([k,v])=>v!==null&&v!==''&&!(Array.isArray(v)&&!v.length)).map(([k,v])=>`<div>${esc(k)}</div><div>${esc(Array.isArray(v)?v.join(', '):v)}</div>`).join('')}</div>`;}
- const st={pending:'대기',approved:'승인',deleted:'삭제'}[c.status];
+ const st={pending:'고르기 전',approved:'쓰기로 함',deleted:'뺌'}[c.status];
  const editFields=Object.fromEntries(Object.entries(d).filter(([k])=>k!=='표시'&&k!=='해결'&&!(d['해결']&&k==='값')));
- return `<div class="card ${c.status}"><div class="small"><span class="chip">${c.type==='claim'?'주장':c.type==='text'?'원문 글':'과목 행'}</span><span class="chip st-${c.status==='approved'?'applied':c.status==='deleted'?'removed':''}">${st}</span><span class="muted">${esc(c.cid)}${c.edited?' · 수정함':''}</span></div>${body}
+ return `<div class="card ${c.status}"><div class="small"><span class="chip">${c.type==='claim'?'규정':c.type==='text'?'글':'과목'}</span><span class="chip st-${c.status==='approved'?'applied':c.status==='deleted'?'removed':''}">${st}</span><span class="muted">${esc(c.cid)}${c.edited?' · 수정함':''}</span></div>${body}
  ${(c.problems||[]).map(p=>`<div class="prob">막힘: ${esc(p)}</div>`).join('')}${(c.warnings||[]).map(p=>`<div class="warnline">알림: ${esc(p)}</div>`).join('')}
- ${editable?`<div class="acts">${c.status!=='approved'?`<button data-act="${c.cid}|approve" ${(c.problems||[]).length?'disabled':''}>승인</button>`:''}${c.status!=='deleted'?`<button class="danger" data-act="${c.cid}|delete">삭제</button>`:`<button data-act="${c.cid}|restore">되살리기</button>`}${c.type==='text'?'':`<button data-act="${c.cid}|edit">수정</button>`}</div>
+ ${editable?`<div class="acts">${c.status!=='approved'?`<button data-act="${c.cid}|approve" ${(c.problems||[]).length?'disabled':''}>쓰기</button>`:''}${c.status!=='deleted'?`<button class="danger" data-act="${c.cid}|delete">빼기</button>`:`<button data-act="${c.cid}|restore">되살리기</button>`}${c.type==='text'?'':`<button data-act="${c.cid}|edit">수정</button>`}</div>
  <div class="edit" id="e_${c.cid}" hidden><textarea id="t_${c.cid}" rows="8">${esc(JSON.stringify(editFields,null,1))}</textarea><button class="pri" data-save="${c.cid}">고친 값 저장(다시 검사)</button></div>`:''}</div>`;}
 boot();
 </script>

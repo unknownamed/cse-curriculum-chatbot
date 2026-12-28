@@ -132,7 +132,7 @@ def _dotted_lines(drawn, gap=3.0, shortest=20.0):
     return out
 
 
-def parse_pdf(pdf_path, out_dir=None, zoom=1.5, numbers=None, text_mode=False):
+def parse_pdf(pdf_path, out_dir=None, zoom=1.5, numbers=None, text_mode=False, progress=lambda **k: None):
     """쪽마다 {'page', 'text', 'tables': [{'rows', 'bbox'}], 'other_text'}. out_dir가 있으면 pN.png·pN.txt도 쓴다."""
     import pymupdf
     from . import textread
@@ -140,6 +140,7 @@ def parse_pdf(pdf_path, out_dir=None, zoom=1.5, numbers=None, text_mode=False):
     pages = []; numbers = numbers or range(1, doc.page_count + 1)      # [12-25 F353] 골라 올린 쪽은 원본 PDF의 쪽 번호로
     whole = (T.page_chars(p) for p in doc)
     for no, p in zip(numbers, doc, strict=True):
+        progress(stage='읽는 중', done=len(pages), total=doc.page_count)
         # 대조용 쪽 글자 = 읽는 차례로 맞춘 글자 + 구분 줄 + 기본 차례 글자(두 차례 어느 쪽에서든 인용이 그대로 있으면 맞음)
         text = p.get_text(sort=True) + SEPARATOR + p.get_text()
         tabs, chars, drawn, marks = [], _chars(p), [], next(whole)
@@ -170,6 +171,7 @@ def parse_pdf(pdf_path, out_dir=None, zoom=1.5, numbers=None, text_mode=False):
         inside = lambda c: any(not tb['box'] and tb['bbox'][0] - 1 <= (c['x0'] + c['x1']) / 2 <= tb['bbox'][2] + 1 and tb['bbox'][1] - 1 <= (c['y0'] + c['y1']) / 2 <= tb['bbox'][3] + 1 for tb in tabs)
         lines = T.visual_lines([c for c in marks if not inside(c)])
         if text_mode: lines, _two = textread.columns([c for c in marks if not inside(c)], tabs, p.rect.width, T.visual_lines)      # [12-28] 두 단으로 짠 쪽
+        for ln in lines if text_mode else []: ln['size'] = max(ln['size'], ln.get('lead') or 0)
         middle = lambda c: ((c['x0'] + c['x1']) / 2, (c['y0'] + c['y1']) / 2)
         in_cell = lambda c: any(b[0] <= middle(c)[0] < b[2] and b[1] <= middle(c)[1] < b[3] for tb in tabs if not tb['box'] for b in tb['cells'])
         printed = [c for c in marks if c['c'].strip()]; framed = [c for c in printed if inside(c)]; gap = [c for c in framed if not in_cell(c)]      # P303: 글자마다 갈 곳
@@ -454,6 +456,10 @@ def run(pages, title, scope, llm, progress=lambda **k: None, max_claims=40, tabl
                 found[(pg['page'], ti)] = (got, is_catalog(m))
     # 2) 표마다: 편성표면 과목 행(과목이 아닌 줄은 줄 그대로), 아니면 줄·칸 그대로
     listed = [(pg, ti, tb) for pg in pages for ti, tb in enumerate(pg['tables']) if not tb.get('box') and not found.get((pg['page'], ti), (0, False))[1]]
+    if text_mode:
+        T.own_labels([tb for pg in pages for tb in pg['tables'] if not tb.get('box')])
+        T.tell_apart([tb for pg in pages for tb in pg['tables'] if not tb.get('box')])
+        listed += [(pg, ti, tb) for pg in pages for ti, tb in enumerate(pg['tables']) if tb.get('apart') and found.get((pg['page'], ti), (0, False))[1]]
     T.number_titles([tb['read'] for _pg, _ti, tb in listed])
     catalog = {c['data']['학수번호'] for got, cat in found.values() if cat for c in got}
     for pg in pages:
@@ -467,7 +473,7 @@ def run(pages, title, scope, llm, progress=lambda **k: None, max_claims=40, tabl
                 cands += got
                 if rd['ok']:      # 편성표 안의 합계 줄처럼 학수번호가 없는 줄
                     rest = {r['row'] for r in rd['rows'] if not CODE.search(T.printed_row(tb['grid'], r['row'])) and T.printed_row(tb['grid'], r['row'])}
-                    cands += T.row_claims(tb, pg['page'], ti, scope, only=rest)
+                    cands += T.row_claims(tb, pg['page'], ti, scope, only=None if tb.get('apart') else rest)      # 학과마다 편성표가 있는 책은 어느 학과의 과목인지 알 수 있게 줄도 남김
                 else:             # 줄·칸으로 읽지 못한 편성표에서 과목이 아닌 줄은 '읽지 않은 글'로(P303)
                     said = [T.printed_row(tb['grid'], r) for r in range(tb['grid']['rows'])]; first = next((i for i, x in enumerate(said) if CODE.search(x)), len(said))
                     pg['source']['lines'] += [{'text': x, 'to': 'row'} for x in said[first:] if x and not CODE.search(x)]

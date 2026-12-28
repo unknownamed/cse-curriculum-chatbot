@@ -40,7 +40,8 @@ def visual_lines(chars, gap=3.0):
                 for p in part:
                     if right is not None and p['x0'] - right > p['size'] * 0.2: text += ' '
                     text += p['c']; right = max(p['x1'], right or p['x1'])
-                out.append({'x0': part[0]['x0'], 'y0': min(p['y0'] for p in part), 'x1': right, 'y1': max(p['y1'] for p in part), 'text': text,
+                lead = [p['size'] for p in part if re.match(r'[가-힣A-Za-z]', p['c'])][:3]
+                out.append({'lead': min(lead) if len(lead) == 3 else 0, 'x0': part[0]['x0'], 'y0': min(p['y0'] for p in part), 'x1': right, 'y1': max(p['y1'] for p in part), 'text': text,
                             'size': collections.Counter(p['size'] for p in part).most_common(1)[0][0], 'font': collections.Counter(p['font'] for p in part).most_common(1)[0][0]})
                 part = []
             if c is not None: part.append(c)
@@ -404,6 +405,33 @@ def redo(tb, title, hr, hc):
     return {'ok': True, 'why': None, 'title': clean(title), 'hr': hr, 'hc': hc, 'cols': cols, 'rows': rows}
 
 
+def own_labels(tabs):
+    for tb in tabs:
+        g, rd = tb['grid'], tb['read']
+        for r in rd['rows']:
+            cs = sorted((c for c in g['cells'] if c['r0'] <= r['row'] < c['r1']), key=lambda c: c['c0'])
+            if len(cs) < 4 or len(cs) % 2: continue
+            names, values = cs[::2], cs[1::2]
+            if not all(re.search(r'[가-힣A-Za-z]', c['text']) and not re.search(r'\d', c['text']) for c in names) or not all(re.fullmatch(r'[\d.,]+\s*(?:학점|과목|시간)?', c['text'].strip()) for c in values): continue
+            if any(c['c1'] - c['c0'] > 1 for c in names[1:]):
+                r['cells'] = [[clean(a['text']), clean(b['text'])] for a, b in zip(names, values)]
+                r['name'] = ' · '.join(n for n, _v in r['cells']); r['path'] = [r['name']]
+
+
+def tell_apart(tabs):
+    """같은 제목의 표가 서로 다른 위 제목 아래에 있으면 다른 부분만 앞에 붙인다('사회학과 > 학점배분구조표'). 붙인 표에는 'apart'."""
+    same = {}
+    for tb in tabs:
+        if tb['read']['title']: same.setdefault(squeeze(tb['read']['title']), []).append(tb)
+    for group in same.values():
+        chains = [tuple(tb.get('over') or ()) for tb in group]
+        if len(set(chains)) < 2: continue
+        common = set.intersection(*map(set, chains))
+        for tb, chain in zip(group, chains):
+            own = [x for x in chain if x not in common][-2:]
+            if own: tb['read']['title'] = ' > '.join([*own, tb['read']['title']]); tb['apart'] = True
+
+
 def number_titles(reads):
     """같은 제목 아래 칸 이름이 다른 표가 더 있으면 '(표 2)'를 붙여 두 표의 줄이 한 항목에 섞이지 않게 한다. reads: 줄을 남기는 표들의 'read'."""
     names = {}
@@ -453,8 +481,11 @@ def leftover(source, tables, cands):
     지금 후보로 다시 세므로, 관리자가 후보를 고쳐 빠진 글도 나온다(지운 후보의 글은 이미 본 것이라 다시 내지 않는다).
     반환 (읽지 않은 글 [{'page','why','lines'}], 쪽별 글자 수 [{'page','표','글 후보','읽지 않은 글','쪽'}])."""
     kind = {(t['page'], t['index']): t['kind'] for t in tables}
-    out, count = [], []
+    out, count, by = [], [], {}
+    for c in cands:
+        for p in {c['page'], *(c.get('pages') or [])}: by.setdefault(p, []).append(c)
     for src in source:
+        cands = by.get(src['page'], [])      # [12-28] 그 쪽의 후보만
         mine = [c['data'] for c in cands if c['page'] == src['page'] and c['type'] == 'claim' and not c.get('table')]
         quotes = [q for q in (squeeze(d.get('원문')) for d in mine) if q]
         quotes += [t for c in cands if c['type'] == 'text' and c['status'] != 'deleted' for p, t in c['used'] if p == src['page'] and t]      # [12-28] 원문 그대로 넣은 글

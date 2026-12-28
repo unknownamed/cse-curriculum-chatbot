@@ -24,11 +24,17 @@ COURSE_PIDS = {'학수번호': 'COURSE_CODE', '과목명': 'COURSE_NAME', '영�
                '주전공능력': 'MAJOR_COMPETENCY_MAIN', '부전공능력': 'MAJOR_COMPETENCY_SECONDARY'}
 COURSE_LABELS = {'핵심역량': '핵심역량 [주]', '주전공능력': '전공능력 [주]', '부전공능력': '전공능력 [부]'}   # 기본 그래프의 칸 이름
 CODE = re.compile(r'\b[A-Z]{2,5}\d{3,5}\b')
+from functools import lru_cache
 
 
 def flat(s):
     """비교용 글자: 공백·줄바꿈을 모두 빼고 호환 정규화(NFKC)."""
-    return re.sub(r'\s+', '', unicodedata.normalize('NFKC', str(s)))
+    return _flat(str(s))
+
+
+@lru_cache(maxsize=2048)      # [12-28] 쪽 글 하나를 그 쪽의 후보마다 다시 다듬지 않게
+def _flat(s):
+    return re.sub(r'\s+', '', unicodedata.normalize('NFKC', s))
 
 
 UNITS = ('학점', '과목', '시간', '학기', '학년', '회', '주', '개', '명', '년', '점')
@@ -37,7 +43,12 @@ PUNCT = re.compile(r'[,\.·ㆍ․‧/\-–—()\[\]{}:;\'"“”‘’!?…<>〈
 
 def loose(s):
     """느슨한 대조용 글자: flat에서 문장부호까지 뺀다(PDF 글자 뽑기에서 쉼표·가운뎃점 위치가 인쇄와 어긋나는 일이 있음). 숫자·글자는 그대로."""
-    return PUNCT.sub('', flat(str(s).replace('\\n', '')))   # 표 행을 JSON 꼴로 보여 준 글의 '\\n'도 줄바꿈처럼 뺌
+    return _loose(str(s))
+
+
+@lru_cache(maxsize=2048)
+def _loose(s):
+    return PUNCT.sub('', flat(s.replace('\\n', '')))   # 표 행을 JSON 꼴로 보여 준 글의 '\\n'도 줄바꿈처럼 뺌
 
 
 def grounded(part, page_text):

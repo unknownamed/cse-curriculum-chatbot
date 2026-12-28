@@ -25,8 +25,7 @@ from . import tables as T
 from .validate import check_layer
 from .yielding import ExtractionCancelled
 
-PDF_MAX_BYTES = 30 * 1024 * 1024
-PDF_MAX_PAGES = 80
+PDF_MAX_BYTES = 100 * 1024 * 1024      # [12-28] 쪽 수 제한은 없음(파일 크기만 — 공개 주소로 보낼 수 있는 크기)
 EDITABLE_CLAIM = ('대상', '대상 종류', '관계', '세부', '값', '단위', '비교', '양상', '조건', '원문')
 EDITABLE_COURSE = C.COURSE_FIELDS
 
@@ -245,12 +244,15 @@ class Store:
         said = str(scope.get('쪽') or '').strip()
         if len(said) > 2000: raise ValueError('PAGES_FORMAT')                # 잘라 쓰면 고르지 않은 쪽이 들어감
         doc_name, apart = str(scope.get('문서') or '').strip()[:40], bool(scope.get('따로'))      # [12-28]
+        plus = bool(scope.get('더하기'))      # [12-28] 기존 자료에 더하기: 기본 그래프는 그대로 두고 따로 만든 그래프를 함께 찾아봄
+        if plus: doc_name = doc_name or Path(filename).stem.strip()[:40] or 'PDF'
         if doc_name: scope = dict(scope, 학과=doc_name, 연도=str(scope.get('연도') or time.strftime('%Y')), 전공유형='문서')
         year = re.fullmatch(r'((?:19|20)\d\d)\s*(?:학년도|년도|년)?(?:\s*교육\s*과정)?', str(scope.get('연도') or '').strip())
         if not year: raise ValueError('SCOPE_REQUIRED')
         scope = {'학과': str(scope.get('학과') or '').strip()[:40], '연도': int(year[1]), '전공유형': str(scope.get('전공유형') or '').strip()[:20]}
         if doc_name: scope['문서'] = doc_name
         if apart: scope['따로'] = True
+        if plus: scope['더하기'] = True
         if not scope['학과'] or not scope['전공유형'] or not 1990 <= scope['연도'] <= 2100: raise ValueError('SCOPE_REQUIRED')
         import pymupdf
         try:
@@ -260,7 +262,7 @@ class Store:
         if doc.needs_pass: raise ValueError('PDF_LOCKED')
         numbers, whole, kept = page_numbers(said, pages) if said else None, pages, data      # 고른 쪽의 번호(원본 PDF의 쪽 차례)
         if numbers: pages = len(numbers)
-        if not 1 <= pages <= PDF_MAX_PAGES: raise ValueError('PDF_PAGE_LIMIT:%d' % pages)
+        if pages < 1: raise ValueError('PDF_UNREADABLE')
         if numbers: doc.select([n - 1 for n in numbers]); kept = doc.tobytes(garbage=3, deflate=True)
         ext_id = 'E' + time.strftime('%Y%m%d%H%M%S') + secrets.token_hex(2)
         title = Path(filename).stem.strip()[:80] or ext_id
@@ -310,7 +312,7 @@ class Store:
         if hasattr(llm, 'bind'): llm.bind(waiting, stop.is_set)
         try:
             d = self._dir(ext_id)
-            pages = extractor.parse_pdf(d / 'source.pdf', d / 'pages', numbers=m.get('page_numbers'), text_mode=text_mode)
+            pages = extractor.parse_pdf(d / 'source.pdf', d / 'pages', numbers=m.get('page_numbers'), text_mode=text_mode, progress=progress)
             cands, log = extractor.run(pages, m['title'], dict(m['scope'], 학과='', 전공유형='') if m['scope'].get('문서') else m['scope'], llm, progress=progress, table_mode=table_mode, claims_on=claims_on, text_mode=text_mode)
             stats = dict(getattr(llm, 'stats', None) or {})
             if stats: log['yielding'] = stats

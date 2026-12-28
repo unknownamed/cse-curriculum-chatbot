@@ -16,7 +16,7 @@ from .graph_store import KG
 from . import credit_observations, selection, expand as expander, writer, convlog, confirm, answer_check
 from . import grad_focus   # [12-23 이어 묻기 고침]
 from . import grad_clean   # [12-24 성적표입력-3·5] 화면에서 고치거나 더한 행 다듬기
-from . import general_check, general_fix, grad_lists, grad_numbers, said_courses, grad_verdict, other_type, asked_more, own_words, real_fix, link_fix, follow_more, selection_empty as empty_pick   # [12-24 재검토] 셈 허용·졸업 단정·다른 전공유형 안내
+from . import general_check, general_fix, grad_lists, grad_numbers, said_courses, grad_verdict, other_type, asked_more, own_words, real_fix, link_fix, layout, follow_more, selection_empty as empty_pick   # [12-24 재검토] 셈 허용·졸업 단정·다른 전공유형 안내
 from . import grad_context   # [12-16 졸업 판정] 대화에 넣은 이수 내역(없으면 아무 일도 안 함)
 from . import m7_fixes, scope_select, dialog_state
 from .student_conditions import cohort as credit_cohort
@@ -161,7 +161,7 @@ def _repair_broken_return(q):
     return fixed if n else None
 
 
-from . import plain_doc
+from . import plain_doc, more_docs
 plain_doc.only_base(said_courses, follow_more, asked_more, real_fix, link_fix); plain_doc.with_limits(answer_check)   # [12-28]
 
 
@@ -181,6 +181,8 @@ class Service:
         self.graph_path_used = gp
         self.dialog = {}   # [cons_20261125e P100] 대화 번호 → 학생 본인 상태(dialog_state)
         self.cypher_driver = None   # 자유 쿼리(Neo4j): 첫 cypher가 나올 때 연결하고 그래프가 다르면 다시 올림
+        self.companions = []   # [12-28] 관리자가 '기존 자료에 더하기'로 넣은 PDF의 그래프(없으면 빈 목록)
+        more_docs.hide(self.kg, selection.menu)
         self.system = selection.system(self.kg)
         self.names = convlog.Names(self.kg)   # v333: 대화 기록표의 이름 찾기(그래프의 과목명·학수번호·영역명)
         self.format = selection.output_format(self.kg)
@@ -254,6 +256,7 @@ class Service:
         # [cons_20261130g] 고르기 요청은 m9와 같게 둔다(대화 상태 줄을 고르기에 보이지 않음) — 상태는 고르기가 빠뜨린 본인 칸을 프로그램이 채우는 데만 쓴다
         req = selection.request(self.kg, self.system, follow_more.told_numbers(grad_context.selection_format(self.format, self.kg, student_state), [m['content'] for m in full if m['role'] == 'user'] + [utterance]), history, follow_more.asked(utterance, [m['content'] for m in full if m['role'] == 'user']),   # [12-27 F618]
                                 self.model, self.options, log=log, note=grad_context.selection_note(student_state, conversation_id, previous))   # [P262 s] 이수 내역이 없으면 형식·글 그대로
+        req = more_docs.shortlist(self.kg, req, utterance, [m['content'] for m in full if m['role'] == 'user'])   # [12-28] 두꺼운 추가 자료만
         content, metrics, sha, sec = self._call(req, self.model, selection.STAGE)
         model_calls.append({'stage': selection.STAGE, 'metrics': metrics}); timings['selection_seconds'] = round(sec, 3)
         attempt = {'request_sha256': sha, 'response_content': content, 'contract_error': None}; attempts.append(attempt)
@@ -314,10 +317,12 @@ class Service:
         empty_pick.nicknamed(self.kg, sel, utterance); empty_pick.rescue(self.kg, sel, utterance); empty_pick.by_year(self.kg, sel, utterance); grad_context.retaking(self.kg, sel, student_state, utterance); empty_pick.blocked(self.kg, sel); empty_pick.listed(self.kg, sel); grad_context.carry(sel); general_fix.old_requirement(self.kg, sel, utterance)   # [12-25 F148·F304]   # [12-24 P107·P52] 자료에 있는 것을 없다고 하지 않게
         if not grad_context._valid(student_state): asked_more.with_total(self.kg, sel, utterance)   # [12-27 F647] 빈 고르기를 채운 뒤에도
         plain_doc.nearby(self.kg, sel, utterance)   # [12-28] 관리자가 올린 자료에서만
+        lent = more_docs.find(self.kg, self.companions, sel, utterance)   # [12-28] 기존 자료에 더한 PDF
         t = time.perf_counter()
         ev = expander.expand(self.kg, sel) if sel['route'] in ('LOOKUP', 'PERSONAL', 'NO_EVIDENCE', 'CLARIFY') else {'items': [], 'relations': [], 'computed': [], 'node_ids': []}
         if sel['route'] == 'LOOKUP':
             expander.named_table_rows(self.kg, utterance, ev)
+        if lent: more_docs.lend(expander, lent, ev, utterance)
         overview = self.kg.by_role('grad_overview')   # 개인 판정 질문에는 졸업요건 전체를 일반 안내용으로 붙인다
         if sel['route'] == 'PERSONAL' and overview and overview not in ev['node_ids']:
             # [m1] 다시 펼친 사본의 근거 선별 기록(S4 scope_select)을 실행 기록에 남긴다 — 작성 입력이 된 마지막 펼치기의 기록으로 바꿈(사본에만 남거나 두 번 쌓이던 것)
@@ -366,6 +371,7 @@ class Service:
                 sel.pop('scope_select', None); ev = expander.expand(self.kg, sel)
                 if sel['route'] == 'LOOKUP': expander.named_table_rows(self.kg, utterance, ev)
                 evidence_names = {it.get('항목') for it in ev['items'] + [x for g in (ev.get('groups') or {}).values() for x in g] if isinstance(it, dict)}
+                if lent: more_docs.lend(expander, lent, ev, utterance)
             if res and '오류' not in res and not res.get('경고'):
                 try:
                     views = [expander.query_view(self.kg, sel, res, full=f, year_scope=ev.get('year_scope'), in_evidence=evidence_names, asked=utterance) for f in (True, False)]
@@ -437,6 +443,7 @@ class Service:
         if views and len(json.dumps(user, ensure_ascii=False).encode('utf-8')) > writer.NOTE_BUDGET_BYTES:
             user = build(views[1])   # 조회 결과를 짧은 꼴로(과목명·학수번호와 조회한 값만)
             user.setdefault('줄인 내용', []).append('그래프 조회 결과의 과목 값(과목명·학수번호와 조회한 값만 남김)')
+        user = more_docs.tell(user, lent)   # [12-28]
         user = empty_pick.as_query(self.kg, sel, user)   # [12-25 F156]
         if not grad_context._valid(student_state): user = general_fix.entrant(self.kg, general_fix.by_term(self.kg, general_fix.any_year(self.kg, general_fix.table_shown(self.kg, user, sel), sel), sel, (said or ['', ''])[-2] if len(said or []) > 1 else ''), sel, said)   # [12-27 F569·F570·F571·F582] [12-26 F526] 성적표 대화의 '조회한 것'은 이 학생의 남은 학기를 알려 주기도 해서 그대로
         if not grad_context._valid(student_state): user = asked_more.note(self.kg, user, sel)   # [12-27 F635·F641·F642]
@@ -474,9 +481,10 @@ class Service:
             sel['grad_judgment'] = grad[0].get('결론')
             if grad_context.no_catalog(sel): catalog = None   # [12-22 P262 u 2] 본인 기록이면 전체목록표시 선택지를 열지 않음
             wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
+        same_cell = True   # [12-28] 말로 더한 과목이 붙은 답은 묶어 보이지 않음
         if route in ('LOOKUP', 'PERSONAL', 'CLARIFY'):
             more = (said_courses.attach_more(self.kg, user, sel, [m['content'] for m in full if m['role'] == 'user'] + [utterance], student_state, grad_context.judged, asked_own) if grad else user) if grad_context._valid(student_state) else said_courses.attach(self.kg, user, sel, [m['content'] for m in full if m['role'] == 'user'] + [utterance], asked_own); more = said_courses.notice(self.kg, more, asked_own, bool(grad_context._valid(student_state)))   # [12-27 F585·F586]
-            if more is not user: user = more; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
+            if more is not user: same_cell = set(more) - set(user) <= {'계산 기준 안내'} and more.get('물은 항목') == user.get('물은 항목'); user = more; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
         if (route in ('LOOKUP', 'PERSONAL', 'NO_EVIDENCE') or sel.get('묻는 것이 없는 말')) and attempt['contract_error'] is None:   # [12-28]
             real = (real_fix.own if grad or sel.get('묻는 것이 없는 말') else real_fix.note)(self.kg, user, sel, said) if grad or sel.get('묻는 것이 없는 말') or not grad_context._valid(student_state) else user
             real = real_fix.open_rest(real, *(() if grad_context._valid(student_state) else (self.kg, sel)))   # [12-28]
@@ -488,6 +496,8 @@ class Service:
         if grad:
             told_ = asked_more.cohort_credits(self.kg, user, sel, utterance)   # [12-27 F645]
             if told_ is not user: user = told_; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
+            shaped = layout.write(self.kg, user, sel, said, grad, student_state) if same_cell else user   # [12-28]
+            if shaped is not user: user = shaped; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
         named = general_fix.table_named(user)   # [12-27 F567] 항목 이름으로 찾는 일(성적표 값·입력 줄이기)이 끝난 뒤에
         if named is not user: user = named; wreq = writer.body(self.kg, self.writer['model'], self.writer_options, user)
         if catalog:
@@ -496,7 +506,7 @@ class Service:
         first = None   # [12-24] 값 먼저 적기: 본인 값표가 든 질문만
         if NOTES and not catalog and grad_context.TABLE_KEY in user and (NOTES_RULE or grad_context.target(sel) in (grad_context.OWN, grad_context.BOTH)):   # [12-24] 규정으로 읽힌 질문은 값 먼저 적기를 쓰지 않음
             from . import notes_first as first
-            wreq = dict(writer.body(self.kg, self.writer['model'], self.writer_options, first.put(user, grad_lists.brief(user, sel))), format=first.schema(grad_lists.brief(user, sel), grad_lists.own_list(user)))
+            wreq = dict(writer.body(self.kg, self.writer['model'], self.writer_options, first.put(user, grad_lists.brief(user, sel) or layout.on(user))), format=first.schema(grad_lists.brief(user, sel) or layout.on(user), grad_lists.own_list(user)))
         mine = grad_lists.own_list(user) if first else None
         if mine: wreq['options'] = dict(wreq['options'], num_predict=grad_lists.TOKENS)
         reader = first.Reader() if first else None   # [12-24 검사층-1] 적은 식의 결과를 검사에 넘김

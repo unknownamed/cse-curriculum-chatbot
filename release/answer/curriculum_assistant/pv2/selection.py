@@ -103,6 +103,9 @@ def value_hint(n):
 NODE_HEAD = 'N:'
 
 
+from . import more_docs
+
+
 def _check_heads(kg):
     """머리 규칙 확인(새 항목·새 교육과정이 들어와도 같은 규칙): 머리를 붙인 항목 ID의 첫 글자가 학수번호의 첫 글자와 겹치지 않아야 한다."""
     assert not ({NODE_HEAD[0]} & {c[0] for c in kg.courses}), 'NODE_HEAD_COLLIDES_WITH_COURSE_CODES'
@@ -141,7 +144,7 @@ def menu(kg):
     predicates = classification_predicates(kg)
     lines = ['# 지식그래프 항목 (ID | 이름 | 종류)']
     for tid in kg.topics:
-        rows = [n for n in kg.concepts if n['topic'] == tid]
+        rows = more_docs.shown(kg, [n for n in kg.concepts if n['topic'] == tid])   # [12-28] 두꺼운 추가 자료만 뺌
         if rows:
             lines.append('## ' + kg.topic_path(tid))
             lines += [f"{NODE_HEAD}{n['id']} | {n['name']} | {n['kind']}" + (' | %s 해당 없음' % kg.curriculum['줄임'] if not kg.applies(n['id']) else '') + table_hint(n) + value_hint(n) + (' | ' + n['attrs']['menu_hint'] if n['attrs'].get('menu_hint') else '') + predicates.get(n['id'], '') for n in rows]   # [확장 12-23 P301] menu_hint: 확장 층 표의 줄·칸 이름
@@ -151,7 +154,7 @@ def menu(kg):
     norm = lambda s: re.sub(r'[\s·]', '', s or '')
     area_pos = {norm(n['name']): i for i, n in enumerate(kg.concepts) if n['kind'] == '영역'}
     pos = lambda g: [area_pos.get(norm(x), len(area_pos)) for x in g[1:]]
-    courses = sorted(kg.courses.values(), key=lambda n: (n['attrs']['part'] != '전공', pos(group(n)), group(n), n['attrs']['code']))
+    courses = sorted(more_docs.shown(kg, kg.courses.values()), key=lambda n: (n['attrs']['part'] != '전공', pos(group(n)), group(n), n['attrs']['code']))
     # [cons_20261124g] 줄 머리는 모델이 courses 칸에 적을 색인 키(노드 ID에서 'C.'를 뗀 것). 보통은 학수번호와 같고,
     # 그래프 c3에서 원문 인쇄 학수번호가 겹친 융합프로젝트Ⅰ만 'GEA8617.GENERAL_CATALOG_13_0_6'로 보인다(학수번호로 적으면 다른 과목으로 이어짐).
     row = lambda n: f"{n['id'][2:]} {n['name']}" + (f" ({n['attrs']['english']})" if n['attrs'].get('english') else '')
@@ -195,7 +198,7 @@ def output_format(kg):
         **{axis: {'anyOf': [YEAR_SPAN, {'type': 'null'}]} for axis in AXES},
         'conditions': CONDITIONS,
         'route': {'enum': ROUTES},
-        'nodes': {'type': 'array', 'items': {'enum': [NODE_HEAD + n['id'] for n in kg.concepts]}, 'maxItems': 12},   # v335: 칸 머리(menu 위 설명)
+        'nodes': {'type': 'array', 'items': {'enum': [NODE_HEAD + n['id'] for n in more_docs.shown(kg, kg.concepts)]}, 'maxItems': 12},   # v335: 칸 머리(menu 위 설명)
         # S1(2026-11-24): 학수번호 enum 대신 원문 그대로의 이름(프로그램이 confirm.link_names로 그래프 과목·표 행에 잇는다 —
         # 고르기가 뜻은 맞게 알고 코드를 옮겨 적다 틀리던 실패, consolidation_20261124/25_구조개편_설계.md S1)
         'mentions': {'type': 'array', 'items': {'type': 'string', 'minLength': 1, 'maxLength': MENTION_MAX}, 'maxItems': 12},

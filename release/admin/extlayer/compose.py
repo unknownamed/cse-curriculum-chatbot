@@ -25,9 +25,10 @@ def curriculum_entry(scope, title, base):
     b = base['curricula'][0]
     if scope.get('문서'):      # [12-28] 교육과정이 아닌 문서: 학과·연도 대신 이름 하나
         name = scope['문서'].strip()
-        return {'id': 'XDOC.%s' % hashlib.sha256(name.encode()).hexdigest()[:8].upper(), '학과': name, '연도': int(scope['연도']), '전공유형': '문서', '이름': name, '짧은 이름': name, '줄임': name,
+        more = {'기존에 더함': True} if scope.get('더하기') else {}      # 학생이 고르는 자료 목록에는 보이지 않음(serving)
+        return {'id': ('XADD.%s' if more else 'XDOC.%s') % hashlib.sha256(name.encode()).hexdigest()[:8].upper(), '학과': name, '연도': int(scope['연도']), '전공유형': '문서', '이름': name, '짧은 이름': name, '줄임': name,
                 '범위 밖 학생': '이 문서와 무관한 대상', '안내': {'자료': '관리자가 추가한 자료: %s' % title, '답할 수 있는 것': '"%s"에 적힌 내용' % name, '답하지 않는 것': '이 문서에 없는 내용'},
-                '근거 없음 자료': name, '추가 자료': True, '일반 문서': True}
+                '근거 없음 자료': name, '추가 자료': True, '일반 문서': True, **more}
     if not scope.get('따로') and (scope['학과'], int(scope['연도']), scope['전공유형']) == (b['학과'], b['연도'], b['전공유형']):
         return deepcopy(b)
     dept, year, kind = scope['학과'].strip(), int(scope['연도']), scope['전공유형'].strip()

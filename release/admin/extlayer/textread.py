@@ -127,6 +127,15 @@ def candidates(pages):
             m['제목'] = (up + ' > ' if up else '') + m['제목']
         for name in {m['제목'] for m in same}:
             twins = [m for m in same if m['제목'] == name]
+            if len({tuple(m['위 제목']) for m in twins}) > 1:      # 위 제목이 서로 다르면(학과마다 같은 제목) 다른 부분을 앞에 붙인다
+                common = set.intersection(*[set(m['위 제목']) for m in twins])
+                for m in twins: m['제목'] = ' > '.join([x for x in m['위 제목'] if x not in common][-2:] + [m['제목']])
+                again = {}
+                for m in twins: again.setdefault(m['제목'], []).append(m)
+                for group in again.values():
+                    if len(group) > 1:
+                        for k, m in enumerate(group): m['제목'] = '%s (%d쪽%s)' % (m['제목'], m['lines'][0][0], '-%d' % (k + 1) if sum(x['lines'][0][0] == m['lines'][0][0] for x in group) > 1 else '')
+                continue
             if len(twins) > 1:
                 for m in twins: m['제목'] = '%s (%d쪽)' % (name, m['lines'][0][0])
                 for t in {m['제목'] for m in twins}:

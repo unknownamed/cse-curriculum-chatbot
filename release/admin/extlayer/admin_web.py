@@ -112,9 +112,9 @@ class Admin:
             return self._json(h, 200, {'user': user, 'extensions': self.store.list(), 'registry': self.store.registry(),
                                        'serving': self.ext.state, 'versions': self.store.versions()[::-1], 'curricula': self.ext.curricula(), 'audit': self.store.audit_tail(200)[::-1],
                                        'claim_words': {'kinds': CLAIM_KINDS, 'relations': list(REL)},
-                                       'base_curriculum': {k: self.store.base['curricula'][0][k] for k in ('학과', '연도', '전공유형', '이름')}})
+                                       'base_curriculum': {k: self.store.base['curricula'][0][k] for k in ('id', '학과', '연도', '전공유형', '이름')}})
         if method == 'POST' and path == '/admin/api/upload':
-            data = self._body(h, 31 * 1024 * 1024)
+            data = self._body(h, 101 * 1024 * 1024)
             name = unquote(h.headers.get('X-File-Name') or 'document.pdf')
             scope = json.loads(unquote(h.headers.get('X-Scope') or '{}'))
             return self._json(h, 200, self.store.upload(user, name, data, scope))
