@@ -438,5 +438,5 @@ def after(answer, kg, user, sel, q):
                 fixed = '%s 지금 수강 중이고 성적이 아직 없어 이수된 것으로 나오지 않습니다. 통과하면 이수한 것이 됩니다.' % _josa(name, '은', '는'); answer = answer.replace(s, s[:m.start()] + fixed + (' ' + tail.lstrip() if tail.strip(' .') else ''), 1); break
     total = sel.get('이름으로 말한 과목의 합')
     if total and not re.search(r'(?<!\d)%s\s*학점' % total, answer): answer = answer.rstrip() + '\n\n질문에서 말씀하신 과목의 학점을 합치면 %s학점입니다.' % total
-    from . import reach_fix
-    return reach_fix.note(_ask_office(reach_fix.no_field_name(reach_fix.no_paren_credit(answer, user)), user, sel), sel)
+    from . import reach_fix, stu_fix
+    return reach_fix.note(stu_fix.note(_ask_office(reach_fix.no_field_name(reach_fix.no_paren_credit(answer, user)), user, sel), sel, user), sel)

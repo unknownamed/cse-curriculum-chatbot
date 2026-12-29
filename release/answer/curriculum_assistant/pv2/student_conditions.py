@@ -295,6 +295,7 @@ def bind_numbers(kg, numbers, turns, list_courses=False):
         area = m.get('영역 원문')
         if area and any(_norm(area) in u for u in users): cands, way = link_area(labs, area)
         pick = by_label.get(_norm(m.get('영역 해석'))) if m.get('영역 해석') else None
+        if pick and _norm(area or '') in ('자유선택', '자선') and '잔여' not in str(m.get('영역 해석')): pick = None   # [12-29] '자유선택이 7학점'을 AI융합기초 3학점과 견줌
         # 해석이 영역 말을 품은 더 좁은 요건이면(교양 → 교양 졸업학점 인정 상한) 해석을 따른다 — 같은 영역 안에서 어느 기준인지는 고르기가 읽은 뜻
         narrower = pick and area and _norm(area) in _norm(labs[pick])
         if pick and (len(cands) != 1 or narrower) and (not cands or pick in cands or narrower):

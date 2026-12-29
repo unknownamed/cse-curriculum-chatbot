@@ -380,7 +380,7 @@ def _firm(user, sel):
 
 # ── 성적표 없는 대화 ──
 _PART = re.compile(r'(교양|전공\s*필수|전필|전공\s*선택|전선|자유\s*선택|자선|졸업\s*잔여(?:학점)?|전공)\s*(?:학점\s*)?(?:은|는|이|을|를|에|만)?\s*(?:딱\s*)?(\d{1,3})(?!\s*(?:과목|개|회|번|학번|학년|학기|년))\s*(?:학점)?')
-_ALL_MUST = re.compile(r'(?:전필|전공\s*필수)\s*(?:은|는|이|을|를)?\s*(?:9\s*과목\s*|아홉\s*과목\s*)?(?:다|모두|전부|싹)')
+_ALL_MUST = re.compile(r'(?:전필|전공\s*필수)\s*(?:은|는|이|을|를)?\s*(?:(?:9|아홉)\s*(?:과목|개)\S{0,2}\s*)?(?:(?:균형\s*교양|균교)?\s*(?:네\s*|4\s*개\s*)?영역\S{0,2}\s*)?(?:다|모두|전부|싹)')
 _NO_FREE = re.compile(r'(?:자유\s*선택|자선)\s*(?:은|는|을|를|과목)?\s*(?:따로\s*)?(?:들은\s*(?:거|건|것|게)(?:은|는)?\s*)?(?:하나도\s*)?(?:없|안\s*(?:듣|들|해도|하고|했)|0)')
 def _breakdown(text):
     """한 글에서 구분마다 말한 이수 학점 → {'교양','전공','전공필수','전공선택','자유선택': 학점}. 괄호 안(교양의 속)은 뺀다. 같은 구분을 두 번 말하면 None."""
@@ -410,7 +410,7 @@ def _parts(said):
 def _whole(kg, user, sel, said):
     """'교양 34, 전필 9과목 전부, 전선 57, 자유선택 18 들었어. 졸업돼?' — 구분을 모두 말했는데 몇 개만 견주고 나머지를 확인되지 않았다고 답함."""
     q = str(said[-1]); got, carried = _parts([str(x) for x in said])
-    if not got or not re.search(r'졸업|130|몇\s*학점|얼마나|부족|모자|남|충족|되|돼|으면\s*\?*$', q) or sel.get('route') not in ('LOOKUP', 'PERSONAL', 'CLARIFY') or (sel.get('slots') or {}).get('admission_year') not in (None, kg.curriculum['연도']): return user
+    if not got or not re.search(r'졸업|130|몇\s*학점|얼마나|부족|모자|남|충족|되|돼|된|됐|으면\s*\?*$', q) or sel.get('route') not in ('LOOKUP', 'PERSONAL', 'CLARIFY') or (sel.get('slots') or {}).get('admission_year') not in (None, kg.curriculum['연도']): return user
     if re.search(r'(?:더한|합한|합친)\s*(?:거|것|값)|편입|전과(?!목)|재입학|복수|부전공|듣는\s*중|이번\s*학기|신청', ' '.join(map(str, said[-2:]))): return user
     from .student_conditions import need_of
     need = {k: float(v) for k, v in need_of(kg).items() if v is not None}; must = got.get('전공필수'); all_must = must == '모두'
@@ -429,7 +429,7 @@ def _whole(kg, user, sel, said):
     if left and must_more > left: text = '%s학점 더 필요 — %s. 합계로는 130학점까지 %s학점이 모자라지만 %s이 모자라서 그만큼은 들어야 함' % (_n(must_more), add, _n(left), ', '.join('%s %s학점' % (k, _n(v)) for k, v in lack))
     elif left:
         room = max(0, cap - ge); text = '%s학점 더 필요 — %s, 졸업학점 130학점까지 %s학점 모자람' % (_n(left), add, _n(left))
-        text += '. 구분별로는 ' + ', '.join('%s %s학점' % (k, _n(v)) for k, v in lack) + '이 모자람' if lack else '. 교양·전공 기준은 채웠으므로 남은 %s학점은 전공이나 자유선택으로 채우면 됨%s' % (_n(left), '(교양은 42학점까지 인정되므로 %s학점까지만)' % _n(room) if room < left else '(교양도 됨)')
+        text += '. 구분별로는 ' + ', '.join('%s %s학점' % (k, _n(v)) for k, v in lack + ([('졸업 잔여학점(자유선택)', rest)] if rest and sum(v for _k, v in lack) + rest == left else [])) + '이 모자람' if lack else '. 교양·전공 기준은 채웠으므로 남은 %s학점은 전공이나 자유선택으로 채우면 됨%s' % (_n(left), '(교양은 42학점까지 인정되므로 %s학점까지만)' % _n(room) if room < left else '(교양도 됨)')
     elif lack or rest: text = '아직 모자람 — 졸업학점은 채웠지만(%s) %s 모자람' % (add, ', '.join('%s %s학점' % (k, _n(v)) for k, v in lack) or '졸업 잔여학점 %s학점' % _n(rest))
     else: text = ('말씀하신 학점 가운데 졸업학점으로 인정되는 것은 %s학점 — 교양은 42학점까지만 인정되므로 말씀하신 교양 %s학점에서 %s학점은 빠짐. ' % (_n(total), _n(ge), _n(ge - cap)) if ge > cap else '') + '말씀하신 내용이 맞다면 %s요건은 모두 충족 — %s' % ('확인한 학점 ' if unsaid or inside else '', add) + ('(교양 34·전공 78·전공필수 21·전공선택 57·졸업학점 130 모두 채움)' if not unsaid else '. 말씀에 없어 따로 확인할 것: ' + ', '.join(unsaid))
     text = text.replace('까지 인정되므로 0학점까지만)', '까지 인정되어 더 들어도 안 됨)')
@@ -444,6 +444,9 @@ def _whole(kg, user, sel, said):
 def supposed(kg, said, names):
     """앞으로 들을 과목: 이번 말의 '~ 들으면'·'~ 하나만 더 들으면'·'~으로 메꿔도'와, 바로 앞 말에서 더 듣겠다고 하고 '그럼 남는 …'으로 이은 과목."""
     q = str(said[-1]); now = SC.supposed(kg, q, names)
+    if not now and re.search(r'까지|되면|끝나면|들으면|통과|패스', q):   # [12-29] '소공이랑 디비는 이번 학기에 듣는 중이에요. 그것까지 되면요?'
+        on = re.search(r'(?:^|[,.!?\n])\s*(?P<x>[^,.!?\n]{2,40}?)\s*(?:듣는\s*중|듣고\s*있|수강\s*중)', q); got = SC._items(kg, on['x']) if on else None
+        now = [n for n in got or [] if n not in names]
     if not now:
         m = re.search(r'(?P<x>[^,.!?\s]{2,20}(?:\s+[^,.!?\s]{2,20}){0,2}?)\s*(?:으로|로)\s*(?:메꾸|메꿔|메우|메워|채우|채워|때우|때워|떼우|떼워)', q)
         for k in range(3) if m else ():

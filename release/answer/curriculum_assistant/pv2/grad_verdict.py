@@ -360,6 +360,8 @@ def rest_met(answer, result, things):
                 if some and lost and lost <= some: gone.add(k)
             scope = {k for n in order if re.search(pat(n) + r'(?![가-힣])|' + pat(n) + r'(?:은|는|이|가|을|를|도|의|만)(?=[\s,:：]|$)', head) for x in of(n) for k in S._block(result, x) or [x]}
             if not scope and not re.search(r'요건|조건|나머지|모두|전부|전체|(?<![가-힣])다\s*$', head): continue
+            rest_ = re.search(r'나머지\s*(?:[1-3]|한|두|세)?\s*(?:개\s*)?영역', part[:m.start()]); lost_ = (rows.get('균형교양 영역') or {}).get('빠진 영역')   # [12-29] '사회와문화 영역을 제외한 나머지 3개 영역은 모두 충족' — 요건이 아니라 균형교양 영역 이야기
+            if rest_ and lost_ and not re.search(r'요건|학점', part[rest_.start():m.start()]) and all(re.sub(r'[^가-힣]', '', str(x)) in re.sub(r'[^가-힣]', '', part[:rest_.start()]) for x in lost_): continue
             cover = {*gone, *(k for g in gone for k in S._block(result, g)), '졸업학점', *(k for k in rows if set(S._block(result, k)) & gone)}
             left = [k for k in (scope or rows) if rows[k].get('결과') == '부족' and k not in cover and (k.endswith('학점') or not re.search(r'(?<![가-힣])학점\s*(?:요건|기준)', head))]; other = text.replace(part.strip(), ' ')
             left = [k for k in left if not any(w in other for w in (short(k), *(rows[k].get('빠진 과목') or rows[k].get('빠진 영역') or ())))]
