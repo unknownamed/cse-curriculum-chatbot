@@ -60,6 +60,8 @@ def _items(kg, text):
         if m: i += m.end(); continue
         w = re.match(r'[가-힣A-Za-z0-9Ⅰ-Ⅹ]+', t[i:]).group(0); short = {re.sub(r'\s*\([^()]*\)$', '', x) for v in more_suggestions(w, kg, {}).values() for x in v}
         if len(short) == 1 and next(iter(short)) in _by and sum(re.sub(r'(?:%s)$' % _JOIN, '', w) in _flat(n) for n in _by) < 2: out += [x for x in short if x not in out]; i += len(w); continue
+        tail = re.sub(r'(?:%s)$' % _JOIN, '', w); end = [n for n in _by if len(tail) >= 3 and _flat(n).endswith(tail) and _flat(n) != tail] if sum(tail in _flat(n) for n in _by) == 1 else []      # [12-29] '그래픽스' — 이름의 뒷부분으로 하나뿐인 과목
+        if len(end) == 1: out += [x for x in end if x not in out]; i += len(w); continue
         return None
     return out
 
@@ -135,12 +137,15 @@ def attach(kg, note, sel, said, own=None):
     got = told(kg, said, bool(own))
     if not got or not got[0]: return note
     names, now = got; q = str(said[-1])
-    if not now and not _LEFT.search(q): return note
+    from . import type_fix as TF
+    if not now and not _LEFT.search(q) and not TF.goes_on(kg, said, names): return note
     if all(str(_index(kg)[1][n]['attrs'].get('credits')) in ('0', '0.0') for n in names): return note   # 0학점 과목만 말함(심층상담 횟수 등) — 학점으로 셈할 것이 없음
-    more = supposed(kg, q, names)
+    from . import type_fix
+    more = type_fix.supposed(kg, said, names)
     table = compute(kg, names + more, q + ' ' + str(sel.get('question_resolved') or ''))
     if table and more:
         all_ = table['이수했다고 말씀하신 과목']; table = {'기준': '%s. 앞으로 듣겠다고 한 %s을(를) 이수했다고 가정하고 함께 셈한 값' % (table['기준'], ', '.join(more)), '이수했다고 말씀하신 과목': all_[:len(names)], '이수한다고 가정한 과목': all_[len(names):], **{k: v for k, v in table.items() if k not in ('기준', '이수했다고 말씀하신 과목')}}
+    if table and more: table = type_fix.verdict_first(table, more, q, kg)      # [12-29]
     return dict(note, **{KEY: table}) if table else note
 
 

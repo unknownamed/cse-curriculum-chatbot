@@ -142,7 +142,8 @@ def _counts(problems, answer, user):
 
 
 def allow(problems, answer, question, user, notes=None):
-    problems = _counts(problems, answer, user)
+    from . import type_fix
+    problems = type_fix.past_line(_counts(problems, answer, user), user)      # [12-29]
     problems = _share(G.quotients(problems, question, user), answer, question, user)
     tab = (user or {}).get(G.TABLE_KEY)
     if not tab and any(p.get('kind') == KIND for p in problems): return _plain(problems, answer, question, user)

@@ -87,7 +87,7 @@ def nearby(kg, sel, utterance, no_rows=False):
     if best: sel['nodes'] = [*(sel.get('nodes') or []), *best]; sel['낱말로 더 찾은 항목'] = best
 
 
-def only_base(said_courses, follow_more, asked_more, real_fix, link_fix):
+def only_base(said_courses, follow_more, asked_more, real_fix, link_fix, type_fix):
     """기본 교육과정(2026 컴퓨터공학과 단일전공)의 요건 항목을 전제로 셈하는 함수들은 관리자가 올린 자료에서는 건너뛴다(그 자료에는 그 항목이 없어 멈추거나 빗나감).
     기본 자료에서는 원래 함수를 그대로 부른다."""
     def skip(module, name, back):
@@ -99,7 +99,7 @@ def only_base(said_courses, follow_more, asked_more, real_fix, link_fix):
     nothing = lambda *a: None; second = lambda kg, x, *r: x; first = lambda x, *r: x
     for m, names, back in ((said_courses, ('attach', 'notice', 'attach_more'), second), (said_courses, ('as_current_state',), lambda kg, x, *r: (x, None)), (said_courses, ('as_current_slots',), nothing),
                            (follow_more, ('early', 'after'), nothing), (asked_more, ('fix', 'with_total'), nothing), (asked_more, ('note', 'cohort_credits'), second), (asked_more, ('every_area', 'closing'), lambda kg, sel, x, *r: x),
-                           (real_fix, ('pick',), nothing), (real_fix, ('note', 'own'), second), (real_fix, ('open_rest', 'after'), first), (link_fix, ('pick',), nothing), (link_fix, ('write',), second)):
+                           (real_fix, ('pick',), nothing), (real_fix, ('note', 'own'), second), (real_fix, ('open_rest', 'after'), first), (link_fix, ('pick',), nothing), (link_fix, ('write',), second), (type_fix, ('early', 'pick'), nothing), (type_fix, ('write',), second)):
         for n in names: skip(m, n, back)
 
 

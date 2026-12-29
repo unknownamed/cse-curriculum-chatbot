@@ -77,6 +77,18 @@ def _one(before, heads):
     return bool(re.search(r'(?:면|라는|으로|므로|하여|[가-힣](?:해|아|어|워|여|라|서))\s*$', before)) and (not heads or any(h in before for h in heads))
 
 
+def _named_done(before, grad):
+    """[12-29] '심층상담 졸업요건은 채웠습니다' — 바로 앞에 이름을 댄 과목 하나의 요건이고 그 과목은 이수했다."""
+    from .grad_judge import PASS_GRADES as PASSED
+    w = G._flat(before.strip().split(',')[-1]) if before.strip() else ''
+    return bool(w) and any(G._flat(c.get('과목명') or '') and w.endswith(G._flat(c['과목명'])) and (c.get('성적') or '').strip().upper() in PASSED for c in grad[1])
+
+
+def _if_done(before, user):
+    """[12-29] '전공 하나를 더 들으면 졸업 요건을 모두 충족합니다' — 프로그램이 그 가정으로 다시 판정해 '됨'이라고 한 값을 옮긴 문장."""
+    return bool(re.search(r'면(?=[\s,])|추가|더\s', before)) and any(str(r.get('답')).startswith(('됨 —', '더 채울 것 없음')) for r in (user or {}).get('계산') or [] if isinstance(r, dict) and re.search(r'더 들었을 때|통과한 뒤', str(r.get('계산'))))
+
+
 def _can(m, t):
     """'졸업 + 가능·할 수 있'이 서술로 끝난 단정인가."""
     after = t[m.end():]
@@ -156,6 +168,8 @@ def verdict(answer, grad, user=None):
         for m in list(WHOLE.finditer(t)) + list(TOOK.finditer(t)):
             before, after = t[:m.start()], t[m.end():]
             if AFTER_NEG.search(after) or OBLIG.search(before) or _scoped(before, heads, lacking): continue
+            if not re.search(ALLQ, m.group()) and _named_done(before, grad): continue
+            if _if_done(before, user): continue
             if _paced(t, before, grad, user) and re.search(r'게\s*(?:됩|되)|집니다|됩니다', m.group() + after[:6]): continue   # [12-25 F316] '한 학기에 18학점씩 들으면 2029-2학기에 졸업 요건을 모두 채우게 됩니다' — 앞날의 셈
             if grad[0].get('결론') == OPEN_ONLY and (re.search(r'원문에\s*(?:있는|나온|적힌)|(?:과목|학점)\S{0,2}\s*(?:으로|로)\s*(?:는|만)?\s*보면|성적표\S{0,2}\s*(?:로|으로|에서)', before) and re.search(r'확인하지\s*못', answer) or re.search(r'필요한\s*(?:모든\s*)?과목', m.group()) and not re.search(r'요건|조건|것', m.group())): continue   # [12-25 F287] 확인한 요건이 모두 충족이고, 확인하지 못한 것을 밝혔거나 과목만 말한 문장
             if re.search(r'필요한\s*(?:모든\s*)?학점', m.group()) and re.search(r'(?:지만|으나|는데)[,\s].*(?:부족|남아|남았|모자|아닙|아니|않)', after) and any(r.get('요건') == '졸업학점' and r.get('결과') == '충족' for r in grad[0].get('요건별') or []): continue   # '졸업에 필요한 학점은 다 채웠지만 … 남아 있어'
@@ -294,6 +308,7 @@ def claims(answer, names, limits=None, things=None):
             m = _MET_CLAIM.search(part or ''); before, prev = prev, part or prev
             if not m or _NOT_FACT.search(_SO_FAR.sub(' ', part[:m.start()] + part[m.end():])) or OBLIG.search(part[:m.start()]) or re.search(r'거의|대부분|대체로|어느\s*정도', part[:m.start()]): continue   # '9학점 이상을 이수해야 졸업 요건을 충족합니다' = 규정
             head, hits = part[:m.start()], []
+            if re.search(r'(?:\)|영역|학점|개)만\s*$', head) or re.match(r'채', m.group()) and re.search(r'\d+\s*학점\s*(?:중|가운데)\S*\s.*(?:으로|로)\s*$', head): continue   # [12-29] '두 영역(…)만 충족했으며', '14학점 중 자유선택 6학점은 ○○으로 채웠습니다'
             for n in order: head = re.sub(pat(n) + r'\s*(?:제외|빼고|뺀|말고|외에|외의|이외)\S*', ' ', head)   # [12-26 F430] '전공필수를 제외한 나머지 요건은 모두 충족했습니다'
             if things is not None and re.search(r'제외|빼고|뺀|말고|외에|외의|이외', part[:m.start()]): continue      # [rev27 B5·B6] 무엇을 뺀 나머지를 말한 절은 rest_met이 본다
             if re.match(r'채', m.group()) and re.search(r'(?:지금까지|현재|이미|벌써)\s*\d+\s*학점\S{0,2}\s*$', head) and re.search(r'\d+\s*학점', t[t.index(part) + len(part):] if part in t else ''): continue   # [12-25 F345] '지금까지 90학점을 채우셨고, 졸업까지 40학점을 더 들으셔야 합니다'

@@ -1256,7 +1256,7 @@ def type_rule(kg, sel, utterance):
 
 _AMONG = re.compile(r'그\s*중(?:에서)?|이\s*중에서?|거기에?서|[그이]\s*가운데(?:에?서)?')
 _KINDS = (('전공필수', r'전공\s*필수|전필'), ('전공선택', r'전공\s*선택|전선'), ('기초교양', r'기초\s*교양'), ('균형교양', r'균형\s*교양|균교'), ('확대교양', r'확대\s*교양|확교'))
-_REST = re.compile(r'과목|수업|거|꺼|것|건|열리는|열리|열려|여는|들어|개설되는|개설|되는|가능한|들을|수|있는|있어|있나|있지|뭐|뭔|무엇|어떤|몇|개|만|에도|도|은|는|이|가|에|인|의|로|을|를|좀|알려|골라|뽑아|남기면|보여|말해|줘|주세요|야|요|적힌|학기|[\s?.,!~]')
+_REST = re.compile(r'과목|수업|때|듣는|배우는|거|꺼|것|건|열리는|열리|열려|여는|들어|개설되는|개설|되는|가능한|들을|수|있는|있어|있나|있지|뭐|뭔|무엇|어떤|몇|개|만|에도|도|은|는|이|가|에|인|의|로|을|를|좀|알려|골라|뽑아|남기면|보여|말해|줘|주세요|야|요|적힌|학기|[\s?.,!~]')
 
 
 _ORDER = ((r'(?:맨\s*)?앞|전자', 0, 2), (r'(?:맨\s*)?뒤|후자', -1, 2), (r'첫\s*번\s*째|첫째|1\s*번\s*째', 0, 0), (r'(?:두|둘)\s*번?\s*째|2\s*번\s*째', 1, 0), (r'(?:세|셋)\s*번?\s*째|3\s*번\s*째', 2, 0), (r'마지막|맨\s*끝', -1, 0))
@@ -1413,7 +1413,7 @@ def among(kg, sel, utterance, answers, asked=()):
     got = [c for c in found if all(t(c['attrs']) for _n, t in tests)]; what = ', '.join(n for n, _t in tests)
     if bare and not any(str(c['attrs'].get('year')) != '전' for c in got): return   # 앞 목록에 그 학년의 과목이 없으면 그 학년의 과목을 새로 묻는 것
     kinds = [n for n, _t in tests if n in dict(_KINDS) or n in {str(c['attrs'].get('area') or '') for c in kg.courses.values()}]
-    if kinds and (not got or any(re.search(re.escape(k) + r'(?:은|는|이|에서)?[\s*:(]*(?:최소|총|합계)?\s*(?:\d{2}|[6-9])\s*학점', raw) for k in kinds)): return   # 앞 답이 그 이름을 요건으로 말했으면('균형교양 12학점') 요건을 묻는 것
+    if kinds and (not got and not (_AMONG.search(q) and all(str(c['attrs'].get('classification')).startswith('전공') for c in found) and all(k in ('전공필수', '전공선택') for k in kinds)) or any(re.search(re.escape(k) + r'(?:은|는|이|에서)?[\s*:(]*(?:최소|총|합계)?\s*(?:\d{2}|[6-9])\s*학점', raw) for k in kinds)): return   # 앞 답이 그 이름을 요건으로 말했으면('균형교양 12학점') 요건을 묻는 것
     sel['앞 답의 과목'] = {'계산': '앞 답에 나온 과목 %d개 가운데 %s' % (len(found), what), '답': '%s — %d과목, 합 %g학점' % (', '.join(c['name'] for c in got), len(got), sum(c['attrs'].get('credits') or 0 for c in got)) if got else '없음'}
     sel['앞 답의 과목 거르기'] = {'앞': {k: sel[k] for k in ('question_resolved', 'list_courses') if k in sel}, '과목': [c['id'] for c in got], '뺀 과목': [c['id'] for c in out if c['name'] in denied], '이름으로 거름': bool(kinds)}
     sel['question_resolved'] = '앞 답에 나온 과목 가운데 %s을 묻는다' % (what if what.endswith('것') else what + '인 것')
