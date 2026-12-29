@@ -60,7 +60,7 @@ _TOOK = re.compile(r'(?:들은|들었던|이수한|수강한|딴)\s*(?:거|것|�
 _ROAD = re.compile(r'이수\s*체계도|로드맵')
 _ABIL = ('전공기초', '주체적창의력', '팀워크', '문제해결', '연구')
 _OTHER_ROLE = re.compile(r'(?:부|복수|연계|융합|이중|다)\s*전공|복전|부전(?!공)')
-_BACK_HOME = re.compile(r'단일|일반\s*학생|안\s*(?:하|할)|아니(?:면|라)|말고|그만|취소|포기|컴공(?:생|\s*학생)(?:은|이)|우리')
+_BACK_HOME = re.compile(r'단일|일반\s*학생|안\s*(?:하|할)|아니(?:면|라)|말고|그만|취소|포기|컴공(?:생|\s*학생)(?:은|이)|컴공(?:에서|에선|은|이)|우리')
 
 
 def _pick(kg, sel, q, said, answers, transcript):
@@ -68,8 +68,8 @@ def _pick(kg, sel, q, said, answers, transcript):
     if route in ('GUARD', 'SERVICE', 'OUT_OF_SCOPE'): return
     before = [str(x) for x in (said or [])[:-1]]
     # 앞 질문이 다른 전공유형 학생의 이야기(답이 범위 밖 안내)였고 이번 말이 그 학생의 요건을 이어 물음
-    if before and answers and re.search(r'안내하지\s*않|안내할\s*수\s*없|안내\s*(?:대상|범위)', str(answers[-1])) and (_OTHER_ROLE.search(before[-1]) or re.search(r'(?<![가-힣])(?:저는|나는|전|난|제가)\s*(?!컴)[가-힣]{1,8}(?:학?과|학부)(?:인데|이고|생|이에요|예요|임)', before[-1])) and not _OTHER_ROLE.search(q) and not _BACK_HOME.search(q) \
-            and re.search(r'필수|들어야|이수해야|채워야|필요|해야|맞나|맞아|맞죠', q) and sel.get(TARGET_KEY) != OWN and len(_flat(q)) <= 30:
+    if before and answers and re.search(r'안내하지\s*않|안내할\s*수\s*없|안내\s*(?:대상|범위)', str(answers[-1])) and (_OTHER_ROLE.search(before[-1]) or re.search(r'(?<![가-힣])(?:저는|나는|전|난|제가|나|저)\s*(?!컴)[가-힣]{1,8}(?:학?과|학부)(?:인데|이고|생|이에요|예요|임)', before[-1])) and not _OTHER_ROLE.search(q) and not _BACK_HOME.search(q) \
+            and re.search(r'필수|들어야|이수해야|채워야|필요|해야|맞나|맞아|맞죠|^\s*(?:그럼|그러면|그래서)?\s*(?:총|다\s*해서|전부|모두)?\s*몇\s*(?:학점|과목)', q) and sel.get(TARGET_KEY) != OWN and len(_flat(q)) <= 30:
         types = [i for i, n in kg.nodes.items() if n['kind'] == '전공유형' and not kg.applies(i)]
         sel['other_type'] = {'원래 처리': route, '전공유형': [kg.nodes[i]['name'] for i in types[:1]], '앞 질문에서 이음': True}; sel['route'] = 'OUT_OF_SCOPE'
         sel['question_resolved'] = '%s — 앞 질문에서 말한 학생(%s)에게 필요한 것인지 이어서 묻는다' % (q.strip(), before[-1].strip()); return
@@ -381,7 +381,7 @@ def _firm(user, sel):
 # ── 성적표 없는 대화 ──
 _PART = re.compile(r'(교양|전공\s*필수|전필|전공\s*선택|전선|자유\s*선택|자선|졸업\s*잔여(?:학점)?|전공)\s*(?:학점\s*)?(?:은|는|이|을|를|에|만)?\s*(?:딱\s*)?(\d{1,3})(?!\s*(?:과목|개|회|번|학번|학년|학기|년))\s*(?:학점)?')
 _ALL_MUST = re.compile(r'(?:전필|전공\s*필수)\s*(?:은|는|이|을|를)?\s*(?:9\s*과목\s*|아홉\s*과목\s*)?(?:다|모두|전부|싹)')
-_NO_FREE = re.compile(r'(?:자유\s*선택|자선)\s*(?:은|는|을|를|과목)?\s*(?:따로\s*)?(?:들은\s*(?:거|건|것|게)(?:은|는)?\s*)?(?:하나도\s*)?(?:없|안\s*(?:듣|들)|0)')
+_NO_FREE = re.compile(r'(?:자유\s*선택|자선)\s*(?:은|는|을|를|과목)?\s*(?:따로\s*)?(?:들은\s*(?:거|건|것|게)(?:은|는)?\s*)?(?:하나도\s*)?(?:없|안\s*(?:듣|들|해도|하고|했)|0)')
 def _breakdown(text):
     """한 글에서 구분마다 말한 이수 학점 → {'교양','전공','전공필수','전공선택','자유선택': 학점}. 괄호 안(교양의 속)은 뺀다. 같은 구분을 두 번 말하면 None."""
     bare = re.sub(r'\([^()]*\)', ' ', str(text)); out = {}
@@ -431,7 +431,7 @@ def _whole(kg, user, sel, said):
         room = max(0, cap - ge); text = '%s학점 더 필요 — %s, 졸업학점 130학점까지 %s학점 모자람' % (_n(left), add, _n(left))
         text += '. 구분별로는 ' + ', '.join('%s %s학점' % (k, _n(v)) for k, v in lack) + '이 모자람' if lack else '. 교양·전공 기준은 채웠으므로 남은 %s학점은 전공이나 자유선택으로 채우면 됨%s' % (_n(left), '(교양은 42학점까지 인정되므로 %s학점까지만)' % _n(room) if room < left else '(교양도 됨)')
     elif lack or rest: text = '아직 모자람 — 졸업학점은 채웠지만(%s) %s 모자람' % (add, ', '.join('%s %s학점' % (k, _n(v)) for k, v in lack) or '졸업 잔여학점 %s학점' % _n(rest))
-    else: text = '말씀하신 내용이 맞다면 %s요건은 모두 충족 — %s' % ('확인한 학점 ' if unsaid or inside else '', add) + ('(교양 34·전공 78·전공필수 21·전공선택 57·졸업학점 130 모두 채움)' if not unsaid else '. 말씀에 없어 따로 확인할 것: ' + ', '.join(unsaid))
+    else: text = ('말씀하신 학점 가운데 졸업학점으로 인정되는 것은 %s학점 — 교양은 42학점까지만 인정되므로 말씀하신 교양 %s학점에서 %s학점은 빠짐. ' % (_n(total), _n(ge), _n(ge - cap)) if ge > cap else '') + '말씀하신 내용이 맞다면 %s요건은 모두 충족 — %s' % ('확인한 학점 ' if unsaid or inside else '', add) + ('(교양 34·전공 78·전공필수 21·전공선택 57·졸업학점 130 모두 채움)' if not unsaid else '. 말씀에 없어 따로 확인할 것: ' + ', '.join(unsaid))
     text = text.replace('까지 인정되므로 0학점까지만)', '까지 인정되어 더 들어도 안 됨)')
     row = {'계산': '말씀하신 구분별 학점을 모두 더해 졸업 요건과 견준 것', '답': text}
     if inside: return user
@@ -455,7 +455,7 @@ def supposed(kg, said, names):
 
 def goes_on(kg, said, names):
     """'(균형교양 몇 학점 남아?) 통계학 들으면?' — 남은 것을 물은 말에 짧게 이은 가정."""
-    return len(said) > 1 and len(_flat(said[-1])) <= 24 and bool(SC._LEFT.search(str(said[-2]))) and bool(supposed(kg, said, names))
+    return len(said) > 1 and len(_flat(said[-1])) <= 24 and bool(SC._LEFT.search(str(said[-2])) or re.search(r'채운|찼|차나|충족|만족', str(said[-2]))) and bool(supposed(kg, said, names))
 
 
 def verdict_first(table, more, q, kg):
@@ -505,11 +505,11 @@ def _english_test(kg, user, sel, q):
 
 
 def _both_english(kg, user, sel, said):
-    """'대학영어2도 같이 들으면 둘 다 인정돼요?' — 원문은 '택1'만 적고 둘 다 이수했을 때를 정하지 않았다(사용자 결정 12-27)."""
+    """'대학영어2도 같이 들으면 둘 다 인정돼요?' — 하나는 택1을 채우고 하나는 교양을 더 들은 것(12-29 사용자, 앞의 12-27 결정을 바꿈)."""
     q = str(said[-1]); ctx = q + ' ' + (str(said[-2]) if len(said) > 1 else '')
     if not re.search(r'대학영어|대영', _flat(ctx)) or not re.search(r'둘\s*(?:다|모두)|두\s*(?:과목|개)\s*(?:다|모두)|[2Ⅱ]\s*(?:도|까지)|4\s*학점|모두|하나\s*더|1\s*,\s*2|1이랑\s*2', q) or not re.search(r'인정|들어가|쳐|세|셈|채', q) or re.search(r'면제|점수', q): return user
     trim = lambda e: {k: ([x for x in v if not (isinstance(x, str) and '더 이수한 대학영어' in x)] if isinstance(v, list) else v) for k, v in e.items()} if isinstance(e, dict) else e
-    return LF._row(dict(user, 근거=[trim(e) for e in user.get('근거') or []], 계산=[r for r in user.get('계산') or [] if any('이수 내역' in k for k in user) or '어디' in q or '하나만' not in str(r) and '1과목만 고르는' not in str(r)]), {'계산': '대학영어Ⅰ·Ⅱ를 둘 다 이수했을 때 둘 다 인정되는지', '답': '자료에서 확인되지 않음 — 글로벌의사소통은 대학영어Ⅰ·Ⅱ 가운데 하나를 골라 들으면 채워지고(택1, 2학점), 둘 다 이수했을 때의 처리는 자료에 적혀 있지 않음'}, '%s — %s' % (q.strip(), _ANS))
+    return LF._row(dict(user, 근거=[trim(e) for e in user.get('근거') or []], 계산=[r for r in user.get('계산') or [] if any('이수 내역' in k for k in user) or '어디' in q or '하나만' not in str(r) and '1과목만 고르는' not in str(r)]), {'계산': '대학영어Ⅰ·Ⅱ를 둘 다 이수했을 때 둘 다 인정되는지', '답': '둘 다 학점으로 인정됨 — 한 과목(2학점)은 글로벌의사소통(택1)을 채우고, 나머지 한 과목(2학점)은 교양을 더 들은 것이 되어 교양 잔여학점(13학점)에 들어감'}, '%s — %s' % (q.strip(), _ANS))
 
 
 def _still_there(kg, user, sel, q):
@@ -539,8 +539,9 @@ def _marked_pick(kg, user, sel, q):
     free, marked = [], []
     for c in kg.claims.get('R.GE.BASIC.AI') or []:
         if c.get('관계') == '선택 대상' and isinstance(c.get('값'), list): (marked if c.get('조건') else free).extend('%s(%s 표시)' % (x, ', '.join(kg.name(i) for i in c['조건'])) if c.get('조건') else x for x in c['값'])
-    if not free or not marked: return user
-    return LF._row({k: v for k, v in user.items() if k not in ('그래프 조회', '물은 항목')}, {'계산': 'AI융합기초에서 컴퓨터공학과 학생이 고를 수 있는 과목(이 가운데 1과목)', '답': '%s — 계열 표시가 없어 누구나 고를 수 있음' % ', '.join(free), '확인되지 않는 것': '%s: 컴퓨터공학과가 어느 계열에 드는지 자료에 적혀 있지 않아 고를 수 있는지 확인되지 않음' % ', '.join(marked)}, '%s — "계산"의 답에 있는 과목을 고를 수 있는 과목으로 답하고, 계열 표시가 붙은 과목은 확인되지 않는다고 따로 적는다' % q.strip())
+    if not free or not marked or (kg.curriculum or {}).get('학과') != '컴퓨터공학과': return user
+    sel['보통 이렇게 봄'] = '계열'
+    return LF._row({k: v for k, v in user.items() if k not in ('그래프 조회', '물은 항목')}, {'계산': 'AI융합기초에서 컴퓨터공학과 학생이 고를 수 있는 과목(이 가운데 1과목)', '답': '%s — 계열 표시가 없어 누구나 고를 수 있음' % ', '.join(free), '계열 표시가 붙은 과목': '%s. 컴퓨터공학과는 보통 이공계열로 보므로 이공계열 표시 과목은 고를 수 있는 것으로 보고, 다른 계열 표시 과목은 대상이 아닌 것으로 봄(컴퓨터공학과의 계열은 자료에 적혀 있지 않음)' % ', '.join(marked)}, '%s — "계산"의 답에 있는 과목을 고를 수 있는 과목으로 답하고, 계열 표시가 붙은 과목은 따로 적는다' % q.strip())
 
 
 def _limited(user, sel, said):

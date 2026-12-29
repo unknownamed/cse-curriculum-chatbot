@@ -354,7 +354,6 @@ body.mono{--faint:#767676;-webkit-text-size-adjust:100%;text-size-adjust:100%;-w
 <textarea id="gj-jolup" hidden></textarea>
 <p id="gj-source" class="gj-hint" role="status"></p>
 
-<div class="panel-actions"><button id="gj-read" type="button">불러오기</button></div>
 </section>
 <section id="gj-step2" hidden>
 <div id="gj-read-sum" class="gj-sum"></div>
@@ -1163,7 +1162,8 @@ function pv2WaitUpdate(reply,progress){if(!reply._wait||!reply._wait.box.isConne
 function understoodText(payload){const r=payload?.request_record,f=r?.semantic_frame||{};if(!(r?.context?.messages||[]).length||!f.question_resolved||['GUARD','SERVICE'].includes(f.answer_route||f.route))return '';
   let t=String(f.question_resolved).trim().replace(/\s*(?:를|을)?\s*(?:묻고 있다|묻는다|묻는 것이다|묻는 질문이다|묻는 것|질문하고 있다|질문한다|확인하고자 한다)[.\s]*$/,'').replace(/^(?:해당 |이 )?학생(?:이|은) /,'').trim();
   return t.length>=4&&t.length<=160?t:'';}
-function understoodLine(reply,payload){reply.querySelector(':scope > .understood')?.remove();const t=understoodText(payload),a=reply.querySelector(':scope > .answer');if(!t||!a)return;
+function leansOnEarlier(reply){const u=reply.previousElementSibling,q=u?.classList.contains('user')?(u.querySelector('.answer')?.textContent||'').trim():'';return !!q&&(q.replace(/\s/g,'').length<=12||/그것|그거|그건|그게|그걸|그럼|그러면|그렇게|그\s|그중|거기|여기|이\s?중|이거|이건|이게|저거|저\s(?!는|도)|아까|앞에|위에|방금|처음에|둘\s?다|둘\s?중|나머지|^(?:또|왜|아니|근데)/.test(q));}
+function understoodLine(reply,payload){reply.querySelector(':scope > .understood')?.remove();const t=understoodText(payload),a=reply.querySelector(':scope > .answer');if(!t||!a||!leansOnEarlier(reply))return;
   const p=el('p',undefined,'understood');p.append(el('b','이렇게 이해했어요: '),document.createTextNode(t));a.before(p);}
 /* [12-25] 이수 내역 없이 본인의 졸업 여부를 물은 답 아래에만: 성적표를 넣으면 요건마다 대조한다는 안내. 답 글과 다음 질문의 앞 대화에는 들어가지 않는다. */
 function judgeHint(reply,payload,state){reply.querySelector(':scope > .judge-hint')?.remove();const f=payload?.request_record?.semantic_frame||{},a=reply.querySelector(':scope > .answer');
@@ -1781,22 +1781,25 @@ function setFile(f){pdfFile=f||null;setLast(f?'pdf':$('gj-text').value.trim()?'t
 // [12-22 P271] 파일이 둘 이상이면 어느 것도 받지 않고 멈춘다(첫 파일만 고르거나 합쳐 읽지 않음 — 같은 과목이 두 번 세어지거나 다른 학생 것이 섞임)
 function setFiles(list){const files=[...(list||[])];if(files.length>1){setFile(null);$('gj-file').value='';return msg('gj-msg1',`파일이 ${files.length}개입니다. 와글 '전체 성적 열람'은 모든 학기가 한 파일에 나옵니다. 그 PDF 하나만 넣어 주세요.`,'err');}
   if(files[0]&&!(files[0].type==='application/pdf'||/\.pdf$/i.test(files[0].name))){setFile(null);$('gj-file').value='';return msg('gj-msg1','PDF 파일만 넣을 수 있습니다. 와글에서 만든 성적표 PDF를 골라 주세요.','err');}
-  msg('gj-msg1','');setFile(files[0]||null);}
+  msg('gj-msg1','');setFile(files[0]||null);$('gj-file').value='';if(pdfFile)readSheet();}
 $('gj-file').addEventListener('change',e=>setFiles(e.target.files));
 ['dragenter','dragover'].forEach(t=>$('gj-drop').addEventListener(t,e=>{e.preventDefault();$('gj-drop').classList.add('over');}));
 ['dragleave','drop'].forEach(t=>$('gj-drop').addEventListener(t,e=>{e.preventDefault();$('gj-drop').classList.remove('over');}));
 $('gj-drop').addEventListener('drop',e=>{if(e.dataTransfer.files.length)setFiles(e.dataTransfer.files);});
 $('gj-text').addEventListener('input',()=>setLast($('gj-text').value.trim()?'text':pdfFile?'pdf':null));
-$('gj-read').addEventListener('click',async()=>{
+let reading=0;
+async function readSheet(){
+  const mine=++reading;   // 읽는 동안 다른 파일을 고르면 나중 것만 쓴다
   const text=$('gj-text').value;   // 줄 끝의 빈칸(성적이 비어 있는 과목)도 그대로 보낸다
   const usePdf=!!pdfFile&&last!=='text';
   if(!usePdf&&!text.trim())return msg('gj-msg1','PDF 파일을 골라 주세요.','err');
   if(usePdf&&pdfFile.size>10*1024*1024)return msg('gj-msg1','PDF가 10MB를 넘습니다.','err');
-  msg('gj-msg1','읽는 중입니다…');$('gj-read').disabled=true;
+  msg('gj-msg1','읽는 중입니다…');
   try{
     const body=usePdf?{pdf_base64:await fileB64(pdfFile)}:{text};
     if($('gj-jolup').value.trim())body.jolup_text=$('gj-jolup').value.trim();
     const res=await api('/api/grad/parse',body);
+    if(mine!==reading||!panel.open)return;
     const T=res.transcript,W=T.wagle_summary||{},isSheet=T.courses.length&&(T.department||T.admission_year||W['총취득학점']!=null||Object.keys(W['이수구분별 취득학점']||{}).length);
     if(res.problem_text||!isSheet){   // 읽지 못한 PDF·글: 원인 한 줄 + 같은 해결 안내, PDF였으면 붙여넣기 칸을 펼침
       const why={PRINTER_OUTLINED:"이 PDF는 'Microsoft Print to PDF'로 저장되어 글자가 그림으로 바뀌어 있어 읽을 수 없습니다.",
@@ -1807,8 +1810,8 @@ $('gj-read').addEventListener('click',async()=>{
       return msg('gj-msg1',why+" PC 크롬에서 와글 '출력(본문)' → 대상 'PDF로 저장'으로 다시 만들어 주세요.",'err');
     }
     parsed=res.transcript;jolup=res.jolup||null;as26=false;msg('gj-msg1','');renderParsed(res);step(2);
-  }catch(e){msg('gj-msg1','읽지 못했습니다: '+e.message,'err');}finally{$('gj-read').disabled=false;}
-});
+  }catch(e){if(mine===reading)msg('gj-msg1','읽지 못했습니다: '+e.message,'err');}
+}
 const COLS=[['년도',4],['학기',4],['이수구분',14],['학수번호',8],['과목명',18],['학점',3],['성적',3]];
 function renderParsed(res){
   drawSum(res);
@@ -1961,7 +1964,7 @@ $('gj-chip-view').addEventListener('click',async()=>{const s=gradState();if(!s)r
   try{let r=await api('/api/grad/judge',{transcript:parsed,jolup});as26=parsed['2026 기준으로 계산']===true&&r.judgment['결론']==='판정하지 않음';if(as26)r=await judge26(r.judgment['범위']['기준 학번']);judged=r.judgment;renderParsed({transcript:parsed,check:judged['읽기 확인'],notices:r.notices});renderJudged($('gj-result'),judged,r.notices);$('gj-apply').textContent='고친 내용으로 다시 적용';panel.showModal();step(3);}catch(e){toastText('결과를 불러오지 못했습니다: '+e.message);}});
 $('gj-chip-clear').addEventListener('click',async()=>{if(!await askConfirmation('이 대화에서 넣은 이수 내역을 뺍니다. 이후 질문에는 이수 내역을 쓰지 않습니다. 이미 받은 답은 그대로 남습니다.'))return;if(session.clarification)await conversations.cancelClarification();cancelPendingQuery();session.apply(null);studentScopeNeedsReview=false;updateStudentView();try{await saveConversation();}catch{}gradChip();});
 function toastText(t){const b=$('toast');if(!b)return;b.textContent=t;b.hidden=false;setTimeout(()=>b.hidden=true,3500);}
-function openPanel(){parsed=null;judged=null;$('gj-file').value='';$('gj-text').value='';$('gj-jolup').value='';setFile(null);$('gj-apply').innerHTML='<span class="on-wide">이 대화에 </span>적용하고 설명 듣기';step(1);msg('gj-msg1','');panel.showModal();}
+function openPanel(){reading++;parsed=null;judged=null;$('gj-file').value='';$('gj-text').value='';$('gj-jolup').value='';setFile(null);$('gj-apply').innerHTML='<span class="on-wide">이 대화에 </span>적용하고 설명 듣기';step(1);msg('gj-msg1','');panel.showModal();}
 $('grad-open').addEventListener('click',openPanel);
 document.querySelectorAll('[data-grad-open]').forEach(b=>b.addEventListener('click',openPanel));
 panel.querySelector('[data-close]').addEventListener('click',()=>panel.close());

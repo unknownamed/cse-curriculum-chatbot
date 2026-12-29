@@ -1,7 +1,7 @@
 """[12-28] 졸업까지 남은 것 전체를 물은 답이 요건 8~12개를 한 문단에 늘어놓아 읽기 어려움(사용자 "가독성이 떨어진다"). 남은 것을 전공·교양·졸업 잔여학점으로 묶어 주고 묶음마다 목록으로 쓰게 한다.
 성적표로 판정한 학생이 남은 것 전체를 물었고 적을 것이 3줄 이상일 때만 — 되는지·몇 학점인지만 묻는 질문은 그대로 둔다."""
 import re
-from . import grad_compute as C, grad_focus as GF, grad_judge as G, grad_lists as GL
+from . import grad_compute as C, grad_focus as GF, grad_judge as G, grad_lists as GL, type_fix
 
 KEY, SHAPE = '졸업까지 남은 것(묶음)', '답의 모양'
 _ASKS = re.compile(r'뭐|뭘|머가|무슨|무엇|어떤|어느|정리|전부|모두|싹|빠짐|다\s*(?:알려|말해|봐)|판정|충족\s*여부|부족|모자|남은|비는|들어야\s*(?:하|되|할|될)|안\s*되는')
@@ -70,7 +70,7 @@ def write(kg, user, sel, said, judged, state):
     if not judged or list(asked) != ['졸업 전체'] or not _whole(sel) or not (_ASKS.search(q) or re.search(r'다시|기준|치고|쳐서', q) and _ASKS.search(str(user.get('질문 풀이') or ''))) or re.search(r'말고|빼고|제외', q) or _SHORT.search(q) and not re.search(r'뭐|뭘|머가|무슨|무엇|어떤|정리', q): return user
     result, courses = judged[:2]
     if result.get('결론') == '판정하지 않음' or not isinstance(asked['졸업 전체'], dict): return user
-    then = C.after_pass(kg, state, result, courses); base = result; all_pass = bool(then and _PASSED.search(q))
+    then = C.after_pass(kg, state, result, courses); base = result; all_pass = bool(then and (_PASSED.search(q) or re.search(r'^\s*(?:그러고\s*나면|그렇게\s*되면|그러면\s*그|그\s*(?:뒤|다음|후)(?:엔|에는|에)?)', q) and any(type_fix._PASS.search(str(x)) for x in (said or [])[-4:-1])))   # [12-29]
     if all_pass: base, then = then[0], None
     got, short = groups(kg, base, then[0] if then else None)
     if sum(len(v) for v in got.values()) < 3: return user

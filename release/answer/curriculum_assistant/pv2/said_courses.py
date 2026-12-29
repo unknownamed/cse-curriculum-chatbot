@@ -33,6 +33,11 @@ def _index(kg):
         for form, hits in abbreviations().items():
             real = {name for code, name in hits if code in kg.courses and kg.courses[code]['name'] == name}
             if len(real) == 1 and len(form) >= 2 and form.lower() not in names: names[form.lower()] = real
+        area = {}
+        for n in kg.courses.values():
+            if _fact(n, '이수구분', '구분') == '기초교양' and _fact(n, '영역'): area.setdefault(_flat(_fact(n, '영역')).lower(), set()).add(n['name'])
+        for a, only in area.items():   # [12-29] 과목이 하나뿐인 기초교양 영역 이름은 그 과목('미래설계 들었어' = 대학생활의설계)
+            if len(only) == 1: names.setdefault(a, only)
         for k in list(names): names.setdefault(k.replace('데이타', '데이터'), names[k])
         kg._said_index = {k: next(iter(v)) for k, v in names.items() if len(v) == 1}, {n['name']: n for n in kg.courses.values()}
     return kg._said_index
@@ -173,8 +178,8 @@ def compute(kg, names, asked):
         for a, rid in (('미래설계', 'R.GE.BASIC.FUTURE'), ('AI융합기초', 'R.GE.BASIC.AI'), ('열린사고와표현', 'R.GE.BASIC.WRITING'), ('글로벌의사소통', 'R.GE.BASIC.ENGLISH')):
             if rid not in kg.nodes: return None
             have = tot([n for n in basic if area(n) == a]); need[a] = (Decimal(val(rid)), have, [n['name'] for n in basic if area(n) == a])
-        if any(h > v for v, h, _c in need.values()): return None      # 한 영역에서 기준보다 더 들은 학점(대학영어 둘 등)을 어디에 셈할지는 자료가 정하지 않음
-        row('기초교양', val('R.GE.BASIC'), tot(basic), **{'영역별': {a: '충족 — %s' % ', '.join(c) if h >= v else '%s학점 부족' % _n(v - h) for a, (v, h, c) in need.items()}})
+        more = [(a, h - v) for a, (v, h, _c) in need.items() if h > v]   # [12-29] 한 영역에서 기준보다 더 들은 학점(대학영어 둘 등)은 교양을 더 들은 것 — 기초교양 9학점에는 기준만큼만 셈
+        row('기초교양', val('R.GE.BASIC'), tot(basic) - sum((d for _a, d in more), Decimal(0)), **{**({'기준보다 더 들은 학점': ', '.join('%s %s학점은 교양을 더 들은 것으로 교양 잔여학점에 셈' % (a, _n(d)) for a, d in more)} if more else {}),'영역별': {a: '충족 — %s' % ', '.join(c) if h >= v else '%s학점 부족' % _n(v - h) for a, (v, h, c) in need.items()}})
     if whole or say(r'(?<!기초)(?<!균형)(?<!확대)(?<!기초\s)(?<!균형\s)(?<!확대\s)교양') or len({kind(n) for n in ge}) > 1: row('교양 합계', val('R.GE.MIN'), tot(ge), **({'덧붙임': '졸업학점으로는 %s학점까지만 인정' % val('R.GE.CAP')} if tot(ge) > val('R.GE.CAP') else {}))
     if whole: row('졸업학점', val('R.GRAD.TOTAL'), min(tot(ge), Decimal(val('R.GE.CAP'))) + tot(req + elect))
     if not rows: return None
