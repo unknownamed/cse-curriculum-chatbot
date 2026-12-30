@@ -1,4 +1,5 @@
-"""h15b 운영 상태 읽기(로컬 프로세스·포트, 서버의 우리 운영 프로세스·GPU). 읽기 전용 — operating_status.py와 stop_operating.py가 같이 쓴다."""
+"""운영 상태 읽기(로컬 프로세스·포트, 서버의 우리 운영 프로세스·GPU). 읽기 전용 — operating_status.py와 stop_operating.py가 같이 쓴다."""
+
 from pathlib import Path
 import json, shlex, socket, sys
 
@@ -9,8 +10,13 @@ import local_procs  # noqa: E402
 sys.stdout.reconfigure(encoding='utf-8')
 cfg = read_json(PREPARED)
 state = Path(cfg['state_root'])
-OURS = {'supervisor_pid': 'operating_supervisor.py', 'service_pid': 'operating_service.py', 'tunnel_pid': 'http://127.0.0.1:%d' % cfg['local_port'],
-        'collector_pid': 'collect_records_loop.py', 'neo4j_pid': 'lab-neo4j-operating'}
+OURS = {
+    'supervisor_pid': 'operating_supervisor.py',
+    'service_pid': 'operating_service.py',
+    'tunnel_pid': 'http://127.0.0.1:%d' % cfg['local_port'],
+    'collector_pid': 'collect_records_loop.py',
+    'neo4j_pid': 'lab-neo4j-operating',
+}
 
 
 def port_open(port):
@@ -30,8 +36,13 @@ def local_status():
         sup = {}
     alive = local_procs.describe([sup.get(k) for k in OURS])
     ours = {k: sup.get(k) for k, mark in OURS.items() if sup.get(k) in alive and mark in alive[sup[k]]}
-    return {'supervisor_status': sup.get('status'), 'public_url': sup.get('public_url'), 'own_alive': ours, 'stop_file': (state / 'STOP').exists(),
-            'ports_open': {str(p): port_open(p) for p in (cfg['local_port'], cfg['neo4j']['bolt_port'])}}
+    return {
+        'supervisor_status': sup.get('status'),
+        'public_url': sup.get('public_url'),
+        'own_alive': ours,
+        'stop_file': (state / 'STOP').exists(),
+        'ports_open': {str(p): port_open(p) for p in (cfg['local_port'], cfg['neo4j']['bolt_port'])},
+    }
 
 
 STATUS = r'''

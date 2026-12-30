@@ -9,6 +9,7 @@
 
 <GPU>는 config/settings.json의 gpus에 적은 GPU 번호. 모든 설정은 config/settings.json(예시: config/settings.example.json).
 """
+
 from pathlib import Path
 import subprocess, sys
 
@@ -37,7 +38,7 @@ def main(argv):
         raise SystemExit('GPU 번호(%s)를 주세요.\n' % ', '.join(SETTINGS['gpus']) + __doc__)
     if command == 'check':
         return run('prepare_operating.py', 'check', rest[0])
-    root, profile = verify_release(read_release())          # 릴리스 파일이 바뀌었으면 여기서 멈춤
+    root, profile = verify_release(read_release())  # 릴리스 파일이 바뀌었으면 여기서 멈춤
     print('릴리스 확인: %s (그래프 %s…)' % (root, profile['graph_snapshot_id'][:12]), flush=True)
     code = run('prepare_operating.py', 'prepare', rest[0], *(['--public'] if '--public' in rest else []))
     if code:

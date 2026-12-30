@@ -1,8 +1,8 @@
-"""Private JSON-compatible immutable values; attributes are never wire data.
+"""바뀌지 않는 JSON 값. 한 번 만든 응답·상태를 다른 코드가 고치지 못하게 한다.
 
-Only trusted factory construction uses builtin mutators. Explicit forced
-dict/list builtin mutation by privileged Python code is outside this contract.
+만들 때만 내장 메서드로 채운다. 파이썬 내장 메서드를 직접 불러 억지로 바꾸는 것까지 막지는 않는다.
 """
+
 from copy import deepcopy
 import hashlib
 from threading import RLock
@@ -34,7 +34,9 @@ class _FrozenDict(dict):
 
 class _FrozenList(list):
     __slots__ = ('_snapshot_digest',)
-    __init__ = __setitem__ = __delitem__ = append = clear = extend = insert = pop = remove = reverse = sort = __iadd__ = __imul__ = _deny
+    __init__ = __setitem__ = __delitem__ = append = clear = extend = insert = pop = remove = reverse = sort = (
+        __iadd__
+    ) = __imul__ = _deny
     __setattr__ = __delattr__ = _deny
 
     def __copy__(self):
@@ -94,15 +96,13 @@ def cached_template(value, key, build):
     Exact private frozen dictionaries are already detached by seal_snapshot.
     Mutable/subclass inputs return None and retain their original validation.
     Publish immutable values only after successful construction. The map itself
-    is read-only; builders and owners are never retained globally or in entries.
-    """
+    is read-only; builders and owners are never retained globally or in entries."""
     if type(value) is not _FrozenDict:
         return None
     with _TEMPLATE_LOCK:
-        templates=value._snapshot_templates
+        templates = value._snapshot_templates
         if templates is not None and key in templates:
             return templates[key]
-        result=freeze(build())
-        object.__setattr__(value, '_snapshot_templates',
-            MappingProxyType({**(templates or {}), key:result}))
+        result = freeze(build())
+        object.__setattr__(value, '_snapshot_templates', MappingProxyType({**(templates or {}), key: result}))
         return result

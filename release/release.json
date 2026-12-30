@@ -1,8 +1,8 @@
 {
-  "version": "h15ps-full12zzy",
+  "version": "h15ps-stable",
   "root": ".",
   "pins": "pins.json",
-  "pins_sha256": "bb5bfad2fef628cc99d80c0c422084486eb6b10d2c0e1fedee7ac88c786d2b01",
+  "pins_sha256": "5646c8c6e425f63fb3b3352f425975c52ed2377bb6f1bef8730f548d9611206f",
   "graph_path": "graph/graph_v2.private.json",
   "graph_sha256": "b8366c8ec18844b1d052e52639b32ed07f0eb4e2d9d5b0486d1d0a58f8440550",
   "profile": "profile.json"

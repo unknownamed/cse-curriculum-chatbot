@@ -1,4 +1,5 @@
-"""h15b 운영 묶음 공통 도구: 경로·설정(config/settings.json)·해시·원자적 JSON 쓰기·연구실 서버 접속 도구 불러오기·릴리스 검사."""
+"""운영 코드가 함께 쓰는 도구: 경로·설정(config/settings.json)·해시·원자적 JSON 쓰기·연구실 서버 접속 도구 불러오기·릴리스 검사."""
+
 from hashlib import sha256
 import importlib.util
 import json
@@ -6,13 +7,15 @@ import os
 from pathlib import Path
 import time
 
-CODE = Path(__file__).resolve().parent            # src/curriculum_ops — 운영 코드
-ROOT = CODE.parents[1]                             # 저장소 최상위(어디로 옮겨도 됨 — 바깥 경로는 config/settings.json에)
-SETTINGS_FILE = Path(os.environ.get('CURRICULUM_OPS_SETTINGS') or ROOT / 'config/settings.json')    # 시험 때만 환경 변수로 바꿈
+CODE = Path(__file__).resolve().parent  # src/curriculum_ops — 운영 코드
+ROOT = CODE.parents[1]  # 저장소 최상위(어디로 옮겨도 됨 — 바깥 경로는 config/settings.json에)
+SETTINGS_FILE = Path(
+    os.environ.get('CURRICULUM_OPS_SETTINGS') or ROOT / 'config/settings.json'
+)  # 시험 때만 환경 변수로 바꿈
 SETTINGS = json.loads(SETTINGS_FILE.read_bytes())
-RELEASE_DIR = ROOT / 'release'                     # 답 만들기 릴리스(release.json·pins.json으로 고정)
-RUNTIME = ROOT / 'runtime'                         # 실행 중 생기는 파일(저장소에 넣지 않음)
-PREPARED = RUNTIME / 'operating_prepared.private.json'     # prepare_operating.py가 쓰고 서비스가 상태를 고쳐 씀
+RELEASE_DIR = ROOT / 'release'  # 답 만들기 릴리스(release.json·pins.json으로 고정)
+RUNTIME = ROOT / 'runtime'  # 실행 중 생기는 파일(저장소에 넣지 않음)
+PREPARED = RUNTIME / 'operating_prepared.private.json'  # prepare_operating.py가 쓰고 서비스가 상태를 고쳐 씀
 CURRENT_STATE = RUNTIME / 'current_state_root.private.txt'
 
 
@@ -79,8 +82,14 @@ def verify_release(release):
         for path in (root / folder).rglob('*'):
             if path.is_file() and '__pycache__' not in path.parts:
                 assert path.relative_to(root).as_posix() in pins, 'UNPINNED_FILE:' + path.relative_to(root).as_posix()
-    assert digest(release['graph_path']) == release['graph_sha256'] == SETTINGS['release']['graph_sha256'], 'GRAPH_CHANGED'
+    assert (
+        digest(release['graph_path']) == release['graph_sha256'] == SETTINGS['release']['graph_sha256']
+    ), 'GRAPH_CHANGED'
     profile = read_json(release['profile'])
     options = dict(map(tuple, profile['selection_options']))
-    assert profile['model'] == SETTINGS['model']['name'] and profile['think'] is False and options['num_ctx'] == SETTINGS['model']['context_tokens']
+    assert (
+        profile['model'] == SETTINGS['model']['name']
+        and profile['think'] is False
+        and options['num_ctx'] == SETTINGS['model']['context_tokens']
+    )
     return root, profile

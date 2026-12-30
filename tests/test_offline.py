@@ -1,6 +1,6 @@
 """모델·서버 없이 도는 시험: 릴리스 고정 파일 해시, 설정 예시의 칸, 운영 코드 불러오기, 대화 턴 한도.
-실행: python -m unittest discover -s tests
-"""
+실행: python -m unittest discover -s tests"""
+
 import importlib
 import json
 import os

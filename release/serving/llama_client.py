@@ -1,18 +1,14 @@
-"""h15b 운영 모델 연결(2026-12-11, Claude 메인): 고르기·작성을 같은 Qwen llama-server 하나로 보낸다.
+"""모델 연결: 고르기와 작성을 같은 Qwen llama-server 하나로 보낸다.
 
-판정받은 최종 서빙(fin, 세트9~15 = understanding_20261125/serving_20261130/run_qwen_fence.py + run_qwen_llama_single.py
-+ llama_server_20261119/session_two_models_llama3.ForwardSession.llama_chat + lab_llama_writer_schema_any.with_schema)이
-실행 중에 겹겹이 덮어쓰던 요청 처리를 덮어쓰기 없이 한 곳에 옮겨 적은 것이다. 서버에 보내는 요청 본문은 그것과 같아야 한다
-(같은지는 tests/test_llama_client.py — 개발 함수와 같은 결과 — 와 equivalence_check.py — 같은 턴을 보내 답이 글자까지 같은지 — 로 확인).
 
 고르기(Selector): 지시문(system) 앞부분 상태를 한 번 저장(/slots save)해 두고 요청마다 복원한 뒤,
-  출력 형식(json_schema)에서 서버가 만든 GBNF를 코드 울타리(```json … ```) 허용·공백 한 칸 문법으로 감싸 흘려받는다(P228).
-  같은 글자 8번 연속(숫자는 20번, 입력에 그대로 있는 연속은 제외)이 나오면 끊고 반복 억제(DRY)를 켜 한 번 다시 생성한다(P229).
-  [운영에서 더한 것] 입력 + 생성 한도가 서버 문맥을 넘으면 보내기 전에 ContextExceeded(답은 정해 둔 안내 — 자르지 않음).
+  출력 형식(json_schema)에서 서버가 만든 GBNF를 코드 울타리(```json … ```) 허용·공백 한 칸 문법으로 감싸 흘려받는다.
+  같은 글자 8번 연속(숫자는 20번, 입력에 그대로 있는 연속은 제외)이 나오면 끊고 반복 억제(DRY)를 켜 한 번 다시 생성한다.
+  입력 + 생성 한도가 서버 문맥을 넘으면 보내기 전에 ContextExceeded(답은 정해 둔 안내 — 자르지 않음).
 작성(Writer): /apply-template(생각 끔) → /completion(온도 0·시드 42, 출력 형식 → json_schema, 프롬프트 캐시 끔)을 흘려받는다.
   입력 16,384토큰 이상이면 거절(개발과 같이 서버가 센 입력 토큰으로).
-시간 예산: 요청 실행기(request_runtime)의 Budget이 있으면 흘려받는 동안 남은 시간을 넘기지 않고, 다 되면 연결을 끊는다(서버 생성도 멈춤).
-"""
+시간 예산: 요청 실행기(request_runtime)의 Budget이 있으면 흘려받는 동안 남은 시간을 넘기지 않고, 다 되면 연결을 끊는다(서버 생성도 멈춤)."""
+
 from hashlib import sha256
 import io
 import json
@@ -22,11 +18,27 @@ import threading
 import time
 
 SELECT, WRITE = 'SEMANTIC_QUERY', 'ANSWER_COMPOSITION'
-WRITER_LABEL = 'gemma4:12b-it-qat'   # 패키지가 작성 요청에 붙이는 모델 이름(서비스 코드 그대로). 실제로는 같은 Qwen 서버가 쓴다
+WRITER_LABEL = (
+    'gemma4:12b-it-qat'  # 패키지가 작성 요청에 붙이는 모델 이름(서비스 코드 그대로). 실제로는 같은 Qwen 서버가 쓴다
+)
 WRITER_CONTEXT = 16384
-WRITER_SAMPLER = {'top_k': 64, 'top_p': 0.95, 'min_p': 0.0, 'repeat_penalty': 1.0}   # 온도 0이라 결과에 영향 없음, 개발과 같은 본문을 위해 그대로
+WRITER_SAMPLER = {
+    'top_k': 64,
+    'top_p': 0.95,
+    'min_p': 0.0,
+    'repeat_penalty': 1.0,
+}  # 온도 0이라 결과에 영향 없음, 개발과 같은 본문을 위해 그대로
 STOPS = {'eos': 'stop', 'word': 'stop', 'stop': 'stop', 'limit': 'length'}
-SELECTOR_OPTIONS = {'temperature', 'seed', 'presence_penalty', 'top_k', 'top_p', 'repeat_penalty', 'num_predict', 'num_ctx'}
+SELECTOR_OPTIONS = {
+    'temperature',
+    'seed',
+    'presence_penalty',
+    'top_k',
+    'top_p',
+    'repeat_penalty',
+    'num_predict',
+    'num_ctx',
+}
 WRITER_OPTIONS = {'num_ctx', 'num_predict', 'temperature', 'seed', 'presence_penalty'}
 # 퇴화 감지: 숫자가 아닌 같은 글자 8번 연속, 같은 숫자 20번 연속(Cypher 정수는 19자리가 한계라 20번은 정상 값이 될 수 없음)
 RUN = re.compile(r'([^\s0-9])\1{7,}|([0-9])\2{19,}')
@@ -43,8 +55,14 @@ class Degenerated(RuntimeError):
 
 def fenced(gbnf):
     """서버가 json_schema에서 만든 GBNF의 root를 울타리 허용으로 감싸고 공백 규칙을 한 칸(' ')만으로 좁힌다."""
-    out = [('root0 ::=' + l[len('root ::='):]) if l.startswith('root ::=') else ('space ::= | " "' if l.startswith('space ::=') else l)
-           for l in gbnf.splitlines()]
+    out = [
+        (
+            ('root0 ::=' + l[len('root ::=') :])
+            if l.startswith('root ::=')
+            else ('space ::= | " "' if l.startswith('space ::=') else l)
+        )
+        for l in gbnf.splitlines()
+    ]
     if sum(l.startswith('space ::=') for l in out) != 1:
         raise ValueError('GBNF space rule not found')
     if sum(l.startswith('root0 ::=') for l in out) != 1:
@@ -63,7 +81,7 @@ def strip_fence(text):
 
 
 def degenerate(joined, prompt):
-    """같은 글자 연속 가운데 입력(사용자 글·앞 대화)에 그대로 있는 것은 옮겨 쓴 것이라 퇴화가 아니다."""
+    """같은 글자 연속 가운데 입력에 그대로 있는 것은 옮겨 쓴 것이라 퇴화가 아니다."""
     return any(m.group(0) not in prompt for m in RUN.finditer(joined))
 
 
@@ -75,8 +93,8 @@ def common_prefix(a, b):
 
 
 class Server:
-    """llama-server 하나와의 HTTP. connect()는 (method, path, body bytes, timeout)을 받아 http.client.HTTPResponse 비슷한 것을 돌려주는 함수
-    (운영: SSH direct-tcpip 채널, 시험: 127.0.0.1 포트). 응답을 다 읽거나 끊으면 close()."""
+    """llama-server 하나와의 HTTP. connect는 (method, path, body bytes, timeout)을 받아 http.client.HTTPResponse 비슷한 것을 돌려주는 함수
+    (운영: SSH direct-tcpip 채널, 시험: 127.0.0.1 포트). 응답을 다 읽거나 끊으면 close."""
 
     def __init__(self, connect):
         self.connect = connect
@@ -125,15 +143,20 @@ class Server:
                 chunk = json.loads(line[6:])
                 text.append(chunk.get('content', ''))
                 pieces += 1
-                if on_first is not None and chunk.get('content'):   # [12-25] 첫 글자를 받음(작성이 시작됨)
-                    on_first(); on_first = None
-                if on_text is not None and chunk.get('content'):   # [12-15 흘려 보내기] 받은 글을 넘기기만 함(요청 본문은 그대로)
+                if on_first is not None and chunk.get('content'):  # 첫 글자를 받음(작성이 시작됨)
+                    on_first()
+                    on_first = None
+                if on_text is not None and chunk.get('content'):  # 받은 글을 넘기기만 함(요청 본문은 그대로)
                     on_text(''.join(text))
                 if chunk.get('stop'):
                     final = chunk
                     break
                 if stop_when is not None and stop_when(''.join(text[-40:])):
-                    return {'content': ''.join(text), 'aborted_after_tokens': pieces, 'seconds': time.monotonic() - began}, True
+                    return {
+                        'content': ''.join(text),
+                        'aborted_after_tokens': pieces,
+                        'seconds': time.monotonic() - began,
+                    }, True
         finally:
             response.close()
         if final is None:
@@ -142,7 +165,7 @@ class Server:
 
 
 class SlotLock:
-    """[12-27 F628] 모델 서버의 자리(슬롯 0) 하나를 번갈아 쓰는 잠금. 잡을 때마다 번호가 오르므로, 미리 불러 둔 앞부분 상태가
+    """모델 서버의 자리(슬롯 0) 하나를 번갈아 쓰는 잠금. 잡을 때마다 번호가 오르므로, 미리 불러 둔 앞부분 상태가
     그대로인지(그 뒤로 아무도 자리를 쓰지 않았는지)를 번호로 안다. PDF 추출처럼 다른 연결로 자리를 쓰는 쪽도 이 잠금을 잡는다."""
 
     def __init__(self):
@@ -172,17 +195,26 @@ class Selector:
     """고르기 제공자: 패키지의 고르기 요청(Ollama /api/chat 꼴 wire) → 같은 llama-server.
     current_budget: 지금 요청의 시간 예산을 돌려주는 함수(없으면 None). context_tokens: 서버 문맥(65536)."""
 
-    def __init__(self, server, *, model, current_budget=lambda: None, context_tokens=65536, check_context=True, on_event=None):
+    def __init__(
+        self, server, *, model, current_budget=lambda: None, context_tokens=65536, check_context=True, on_event=None
+    ):
         self.server, self.model, self.current_budget = server, model, current_budget
         self.context_tokens, self.check_context = context_tokens, check_context
         self.on_event = on_event or (lambda event: None)
         self.lock = SlotLock()
         self.lock.on_idle = self.restore_ahead
-        self.last, self.ahead = None, None   # 마지막에 쓴 앞부분 상태, 미리 불러 둔 것(잠금 번호, 파일)
-        self.states = {}     # 지시문 키 → {'file', 'prefix', 'n_saved'}
-        self.grammars = {}   # json_schema(정렬 JSON) → 서버가 만든 GBNF
-        self.proof = {'requests': 0, 'restored': 0, 'full_prompt': 0, 'prefix_saves': [], 'fence': {'울타리': 0, '울타리 없음': 0},
-                      'degenerate_events': [], 'context_refusals': 0}
+        self.last, self.ahead = None, None  # 마지막에 쓴 앞부분 상태, 미리 불러 둔 것(잠금 번호, 파일)
+        self.states = {}  # 지시문 키 → {'file', 'prefix', 'n_saved'}
+        self.grammars = {}  # json_schema(정렬 JSON) → 서버가 만든 GBNF
+        self.proof = {
+            'requests': 0,
+            'restored': 0,
+            'full_prompt': 0,
+            'prefix_saves': [],
+            'fence': {'울타리': 0, '울타리 없음': 0},
+            'degenerate_events': [],
+            'context_refusals': 0,
+        }
 
     def reset(self):
         """서버가 새로 떴을 때: 저장해 둔 앞부분 상태·문법을 버린다(다음 요청이 다시 만든다)."""
@@ -192,20 +224,34 @@ class Selector:
             self.last = self.ahead = None
 
     def render(self, messages, kwargs):
-        return self.server.call('POST', '/apply-template', {'messages': messages, 'chat_template_kwargs': kwargs})['prompt']
+        return self.server.call('POST', '/apply-template', {'messages': messages, 'chat_template_kwargs': kwargs})[
+            'prompt'
+        ]
 
     def prefix_state(self, system, kwargs):
         key = sha256(json.dumps([system, kwargs], ensure_ascii=False).encode('utf-8')).hexdigest()[:16]
         state = self.states.get(key)
         if state is None:
-            prefix = common_prefix(self.render([system, {'role': 'user', 'content': 'A'}], kwargs),
-                                   self.render([system, {'role': 'user', 'content': 'B'}], kwargs))
-            made = self.server.call('POST', '/completion', {'prompt': prefix, 'n_predict': 0, 'cache_prompt': False, 'id_slot': 0, 'temperature': 0})
+            prefix = common_prefix(
+                self.render([system, {'role': 'user', 'content': 'A'}], kwargs),
+                self.render([system, {'role': 'user', 'content': 'B'}], kwargs),
+            )
+            made = self.server.call(
+                'POST',
+                '/completion',
+                {'prompt': prefix, 'n_predict': 0, 'cache_prompt': False, 'id_slot': 0, 'temperature': 0},
+            )
             name = 'menu_%s.bin' % key
             saved = self.server.call('POST', '/slots/0?action=save', {'filename': name})
             state = self.states[key] = {'file': name, 'prefix': prefix, 'n_saved': saved.get('n_saved')}
-            self.proof['prefix_saves'].append({'key': key, 'prefix_chars': len(prefix), 'n_saved': saved.get('n_saved'),
-                                               'prefix_tokens_processed': (made.get('timings') or {}).get('prompt_n')})
+            self.proof['prefix_saves'].append(
+                {
+                    'key': key,
+                    'prefix_chars': len(prefix),
+                    'n_saved': saved.get('n_saved'),
+                    'prefix_tokens_processed': (made.get('timings') or {}).get('prompt_n'),
+                }
+            )
         return state
 
     def restore(self, state):
@@ -213,7 +259,7 @@ class Selector:
         return back.get('n_restored') == state.get('n_saved')
 
     def restore_ahead(self, turn):
-        """[12-27 F628] 답을 다 쓴 뒤 쉬는 동안 다음 질문이 쓸 앞부분 상태를 미리 불러 둔다(질문마다 약 0.6초). 같은 파일을 같은 자리에
+        """답을 다 쓴 뒤 쉬는 동안 다음 질문이 쓸 앞부분 상태를 미리 불러 둔다(질문마다 약 0.6초). 같은 파일을 같은 자리에
         불러 오는 때만 앞당기므로 서버가 하는 계산과 답은 같다. 그 사이 다른 요청이 자리를 잡았으면 하지 않는다."""
         with self.lock:
             state = self.last
@@ -222,12 +268,18 @@ class Selector:
             try:
                 if self.restore(state):
                     self.ahead = (self.lock.turn, state['file'])
-            except Exception:   # 못 불러 두면 다음 질문이 전처럼 스스로 불러 온다
+            except Exception:  # 못 불러 두면 다음 질문이 전처럼 스스로 불러 온다
                 self.ahead = None
 
     def __call__(self, wire, *, model, profile, stage):
         request = json.loads(wire)
-        if stage != SELECT or model != self.model or request.get('model') != model or request.get('think') is not False or request.get('truncate') is not False:
+        if (
+            stage != SELECT
+            or model != self.model
+            or request.get('model') != model
+            or request.get('think') is not False
+            or request.get('truncate') is not False
+        ):
             raise ValueError('Unexpected model, stage, or request options')
         result = self.chat(request)
         metrics = {k: v for k, v in result.items() if k.endswith(('_duration', '_count')) or k == 'done_reason'}
@@ -257,7 +309,13 @@ class Selector:
                 restored = False
                 self.proof.setdefault('restore_mismatch', 0)
                 self.proof['restore_mismatch'] += 1
-            body = {'prompt': prompt, 'n_predict': n_predict, 'temperature': o.get('temperature', 0), 'cache_prompt': restored, 'id_slot': 0}
+            body = {
+                'prompt': prompt,
+                'n_predict': n_predict,
+                'temperature': o.get('temperature', 0),
+                'cache_prompt': restored,
+                'id_slot': 0,
+            }
             for key in ('seed', 'presence_penalty', 'top_k', 'top_p', 'repeat_penalty'):
                 if key in o:
                     body[key] = o[key]
@@ -276,42 +334,61 @@ class Selector:
             self.proof['restored' if restored else 'full_prompt'] += 1
         t = out.get('timings') or {}
         evaluated = out.get('tokens_evaluated') or 0
-        return {'model': request['model'], 'message': {'role': 'assistant', 'content': out.get('content', '')}, 'done': True,
-                'done_reason': 'length' if out.get('stop_type') == 'limit' else 'stop',
-                'prompt_eval_count': t.get('prompt_n'), 'prompt_eval_cached_count': max(0, evaluated - (t.get('prompt_n') or 0)),
-                'eval_count': t.get('predicted_n'), 'prompt_eval_duration': int((t.get('prompt_ms') or 0) * 1e6),
-                'eval_duration': int((t.get('predicted_ms') or 0) * 1e6), 'total_duration': int((time.perf_counter() - began) * 1e9),
-                'load_duration': 0}
+        return {
+            'model': request['model'],
+            'message': {'role': 'assistant', 'content': out.get('content', '')},
+            'done': True,
+            'done_reason': 'length' if out.get('stop_type') == 'limit' else 'stop',
+            'prompt_eval_count': t.get('prompt_n'),
+            'prompt_eval_cached_count': max(0, evaluated - (t.get('prompt_n') or 0)),
+            'eval_count': t.get('predicted_n'),
+            'prompt_eval_duration': int((t.get('prompt_ms') or 0) * 1e6),
+            'eval_duration': int((t.get('predicted_ms') or 0) * 1e6),
+            'total_duration': int((time.perf_counter() - began) * 1e9),
+            'load_duration': 0,
+        }
 
     def learn_grammar(self, fmt, options):
         """처음 보는 출력 형식의 문법을 짧은 글로 받아 둔다. 문법은 형식만으로 정해지므로 질문 글로 받은 것과 같고, 질문을 두 번 읽지 않는다(두꺼운 책은 질문마다 형식이 달라 매번 약 4초)."""
-        if not isinstance(fmt, dict) or 'route' not in (fmt.get('properties') or {}): return
+        if not isinstance(fmt, dict) or 'route' not in (fmt.get('properties') or {}):
+            return
         key = json.dumps(fmt, sort_keys=True, ensure_ascii=False)
         if key in self.grammars:
-            self.grammars[key] = self.grammars.pop(key)      # 최근에 쓴 것을 뒤로
+            self.grammars[key] = self.grammars.pop(key)  # 최근에 쓴 것을 뒤로
             return
-        probe = self.server.call('POST', '/completion', {'prompt': '가', 'n_predict': 1, 'temperature': 0, 'cache_prompt': False, 'id_slot': 0, 'json_schema': fmt})
-        self.grammars[key] = probe['generation_settings']['grammar']; self.ahead = None      # 자리를 썼으므로 미리 불러 둔 상태는 못 쓴다
-        while len(self.grammars) > 60: del self.grammars[next(iter(self.grammars))]
+        probe = self.server.call(
+            'POST',
+            '/completion',
+            {'prompt': '가', 'n_predict': 1, 'temperature': 0, 'cache_prompt': False, 'id_slot': 0, 'json_schema': fmt},
+        )
+        self.grammars[key] = probe['generation_settings']['grammar']
+        self.ahead = None  # 자리를 썼으므로 미리 불러 둔 상태는 못 쓴다
+        while len(self.grammars) > 60:
+            del self.grammars[next(iter(self.grammars))]
 
     def ensure_fits(self, prompt, n_predict):
         """입력 토큰 + 생성 한도가 서버 문맥을 넘으면 보내지 않는다. 토큰은 바이트보다 많을 수 없으므로 바이트로 충분히 작으면 세지 않는다."""
         room = self.context_tokens - (n_predict if n_predict and n_predict > 0 else 0)
         if len(prompt.encode('utf-8')) <= room:
             return
-        tokens = len(self.server.call('POST', '/tokenize', {'content': prompt, 'add_special': True, 'parse_special': True})['tokens'])
+        tokens = len(
+            self.server.call('POST', '/tokenize', {'content': prompt, 'add_special': True, 'parse_special': True})[
+                'tokens'
+            ]
+        )
         if tokens > room:
             self.proof['context_refusals'] += 1
             raise ContextExceeded('SELECTOR_INPUT_EXCEEDS_CONTEXT:%d>%d' % (tokens, room))
 
     def fenced_completion(self, data, state):
-        """울타리 허용 문법으로 흘려받기 + 퇴화 안전망(P228·P229)."""
+        """울타리 허용 문법으로 흘려받기 + 퇴화 안전망."""
+
         def restore():
             if state and not self.restore(state):
                 raise ValueError('P228: prefix restore mismatch')
 
         key = json.dumps(data['json_schema'], sort_keys=True, ensure_ascii=False)
-        if key not in self.grammars:   # 문법만 받고(n_predict 1), 본 생성 전에 다시 복원
+        if key not in self.grammars:  # 문법만 받고(n_predict 1), 본 생성 전에 다시 복원
             probe = self.server.call('POST', '/completion', dict(data, n_predict=1, cache_prompt=bool(state)))
             self.grammars[key] = probe['generation_settings']['grammar']
             restore()
@@ -329,16 +406,34 @@ class Selector:
         second, again = self.server.stream(dict(body, **DRY_RETRY), budget, lambda recent: degenerate(recent, prompt))
         if not again:
             second = dict(second, content=strip_fence(second['content']))
-        t = dict(second.get('timings') or {}) if not again else {'prompt_n': 0, 'prompt_ms': 0, 'predicted_n': second['aborted_after_tokens'],
-                                                                 'predicted_ms': second['seconds'] * 1000}
+        t = (
+            dict(second.get('timings') or {})
+            if not again
+            else {
+                'prompt_n': 0,
+                'prompt_ms': 0,
+                'predicted_n': second['aborted_after_tokens'],
+                'predicted_ms': second['seconds'] * 1000,
+            }
+        )
         t['predicted_n'] = (t.get('predicted_n') or 0) + first['aborted_after_tokens']
         t['predicted_ms'] = (t.get('predicted_ms') or 0) + first['seconds'] * 1000
-        event = {'사건': '울타리 허용 생성 퇴화 → 반복 억제(DRY)로 다시 생성' + (' — 다시도 퇴화' if again else ''),
-                 '첫 생성 끊은 토큰': first['aborted_after_tokens'], '첫 생성 끝': first['content'][-60:], '첫 생성 초': round(first['seconds'], 2)}
+        event = {
+            '사건': '울타리 허용 생성 퇴화 → 반복 억제(DRY)로 다시 생성' + (' — 다시도 퇴화' if again else ''),
+            '첫 생성 끊은 토큰': first['aborted_after_tokens'],
+            '첫 생성 끝': first['content'][-60:],
+            '첫 생성 초': round(first['seconds'], 2),
+        }
         self.proof['degenerate_events'].append(event)
         self.on_event(event)
         if again:
-            return {'content': second['content'], 'timings': t, 'tokens_evaluated': 0, 'stop_type': 'limit', 'generation_settings': {}}
+            return {
+                'content': second['content'],
+                'timings': t,
+                'tokens_evaluated': 0,
+                'stop_type': 'limit',
+                'generation_settings': {},
+            }
         return dict(second, timings=t)
 
 
@@ -353,9 +448,16 @@ class Writer:
     def __call__(self, wire, *, model, profile, stage):
         request = json.loads(wire)
         options = request['options']
-        if (stage != WRITE or model != WRITER_LABEL or request.get('model') != WRITER_LABEL
-                or request.get('think') is not False or request.get('truncate') is not False or request.get('stream') is not False
-                or options.get('num_ctx') != WRITER_CONTEXT or set(options) - WRITER_OPTIONS):
+        if (
+            stage != WRITE
+            or model != WRITER_LABEL
+            or request.get('model') != WRITER_LABEL
+            or request.get('think') is not False
+            or request.get('truncate') is not False
+            or request.get('stream') is not False
+            or options.get('num_ctx') != WRITER_CONTEXT
+            or set(options) - WRITER_OPTIONS
+        ):
             raise ValueError('The writer request differs from the fixed writer contract')
         schema = request.get('format')
         if schema == 'json':
@@ -373,18 +475,36 @@ class Writer:
 
     def complete(self, messages, options, schema):
         started = time.monotonic()
-        prompt = self.server.call('POST', '/apply-template', {'messages': messages, 'chat_template_kwargs': {'enable_thinking': False}})['prompt']
+        prompt = self.server.call(
+            'POST', '/apply-template', {'messages': messages, 'chat_template_kwargs': {'enable_thinking': False}}
+        )['prompt']
         template_seconds = time.monotonic() - started
         limit = options.get('num_predict', -1)
-        body = {**WRITER_SAMPLER, 'prompt': prompt, 'id_slot': 0, 'cache_prompt': False, 'stream': False,
-                'n_predict': limit if limit and limit > 0 else -1, 'temperature': options['temperature'],
-                'seed': options['seed'], 'presence_penalty': options['presence_penalty']}
+        body = {
+            **WRITER_SAMPLER,
+            'prompt': prompt,
+            'id_slot': 0,
+            'cache_prompt': False,
+            'stream': False,
+            'n_predict': limit if limit and limit > 0 else -1,
+            'temperature': options['temperature'],
+            'seed': options['seed'],
+            'presence_penalty': options['presence_penalty'],
+        }
         if schema is not None:
             body['json_schema'] = schema
         started = time.monotonic()
         budget = self.current_budget()
-        completion, _ = self.server.stream(body, budget, on_text=getattr(budget, 'text_sink', None) if schema is None or getattr(getattr(budget, 'text_sink', None), 'extract', None) else None,
-                                           on_first=(lambda: setattr(budget, 'writing', True)) if budget is not None else None)
+        completion, _ = self.server.stream(
+            body,
+            budget,
+            on_text=(
+                getattr(budget, 'text_sink', None)
+                if schema is None or getattr(getattr(budget, 'text_sink', None), 'extract', None)
+                else None
+            ),
+            on_first=(lambda: setattr(budget, 'writing', True)) if budget is not None else None,
+        )
         generation_seconds = time.monotonic() - started
         timing = completion['timings']
         evaluated = int(completion['tokens_evaluated'])
@@ -394,13 +514,23 @@ class Writer:
         if not isinstance(content, str) or completion['stop_type'] not in STOPS:
             raise ValueError('Standalone writer returned no authoritative token completion status')
         metrics = {
-            'done_reason': STOPS[completion['stop_type']], 'prompt_eval_count': timing['prompt_n'],
-            'eval_count': timing['predicted_n'], 'rendered_input_tokens': evaluated,
+            'done_reason': STOPS[completion['stop_type']],
+            'prompt_eval_count': timing['prompt_n'],
+            'eval_count': timing['predicted_n'],
+            'rendered_input_tokens': evaluated,
             'rendered_prompt_sha256': sha256(prompt.encode()).hexdigest(),
-            'prompt_eval_duration': round(timing['prompt_ms'] * 1_000_000), 'eval_duration': round(timing['predicted_ms'] * 1_000_000),
-            'backend': self.backend, 'cache_prompt': False, 'device': self.device, 'lease_sha256': self.lease,
-            'restored_prefix_tokens': 0, 'template_tokenize_seconds': template_seconds, 'prefix_prepare_seconds': 0,
-            'slot_restore_seconds': 0, 'completion_seconds': generation_seconds, 'n_predict_sent': body['n_predict'],
+            'prompt_eval_duration': round(timing['prompt_ms'] * 1_000_000),
+            'eval_duration': round(timing['predicted_ms'] * 1_000_000),
+            'backend': self.backend,
+            'cache_prompt': False,
+            'device': self.device,
+            'lease_sha256': self.lease,
+            'restored_prefix_tokens': 0,
+            'template_tokenize_seconds': template_seconds,
+            'prefix_prepare_seconds': 0,
+            'slot_restore_seconds': 0,
+            'completion_seconds': generation_seconds,
+            'n_predict_sent': body['n_predict'],
             'beyond_writer_context': evaluated + timing['predicted_n'] > WRITER_CONTEXT,
         }
         return {'message': {'content': content}}, metrics
@@ -417,36 +547,42 @@ def local_connect(port, host='127.0.0.1'):
         original = response.close
         response.close = lambda: (original(), conn.close())
         return response
+
     return connect
 
 
 def ssh_connect(transport_of, port):
-    """운영: 연구실 서버의 127.0.0.1:port로 SSH direct-tcpip 채널을 열어 HTTP 요청 하나를 보낸다. transport_of()는 살아 있는 paramiko Transport."""
+    """운영: 연구실 서버의 127.0.0.1:port로 SSH direct-tcpip 채널을 열어 HTTP 요청 하나를 보낸다. transport_of는 살아 있는 paramiko Transport."""
     from http.client import HTTPResponse
 
     def connect(method, path, data, timeout):
         channel = transport_of().open_channel('direct-tcpip', ('127.0.0.1', port), ('127.0.0.1', 0), timeout=20)
         channel.settimeout(timeout)
         body = data or b''
-        head = '%s %s HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n' % (method, path, len(body))
+        head = (
+            '%s %s HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n'
+            % (method, path, len(body))
+        )
         channel.sendall(head.encode() + body)
 
         class Raw(io.RawIOBase):
-            # paramiko의 채널 파일에는 peek이 없어 http.client가 청크 응답(흘려받기)을 줄 단위로 못 읽는다 → 표준 버퍼 리더로 감쌈(12-11 실제 기동에서 확인)
+            # paramiko의 채널 파일에는 peek이 없어 http.client가 청크 응답(흘려받기)을 줄 단위로 못 읽는다 → 표준 버퍼 리더로 감쌈
             def readable(self):
                 return True
 
             def readinto(self, buffer):
                 data = channel.recv(len(buffer))
-                buffer[:len(data)] = data
+                buffer[: len(data)] = data
                 return len(data)
 
         class Socket:
             def makefile(self, *args, **kwargs):
                 return io.BufferedReader(Raw(), 65536)
+
         response = HTTPResponse(Socket())
         response.begin()
         original = response.close
         response.close = lambda: (original(), channel.close())
         return response
+
     return connect

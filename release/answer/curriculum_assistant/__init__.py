@@ -1,1 +1,1 @@
-"""Source-grounded curriculum graph and deterministic decision engine."""
+"""학사 질문에 답하는 패키지. 답을 만드는 흐름은 pipeline/, 대화 저장과 요청 줄 세우기는 이 폴더의 파일들이 맡는다."""
