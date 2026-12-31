@@ -81,6 +81,46 @@ def read(said, finished=None):
     return complete(had)
 
 
+# '95예요', '104 땄고', '난 99' — 구분도 '학점'도 말하지 않은 총 학점. 앞에서 마친 학기를 말했을 때만 읽는다
+_BARE_TOTAL = re.compile(
+    r'(?<![\d.\-])(\d{2,3})(?![\d.]*\d)\s*(?:학점)?\s*(?:(?:밖에|정도|쯤)\s*)?(?:이에요|예요|에요|이야|야(?![가-힣])|임(?![가-힣])|입니다|인데|이고|이거든|이라서?|땄|따\s*놨|들었(?!으면)|들음|채웠|받았|이요|요(?![가-힣]))'
+    r'|^\s*(?:(?:난|나는?|저는?|전|지금|총|현재)\s*){1,2}(\d{2,3})\s*(?:학점)?\s*[.~!ㅋㅎㅠ]*$'
+)
+# 고르기가 풀어 쓴 '…까지 95학점을 이수한 상태에서', '15학점을 수강 중'
+_READ_TOTAL = re.compile(r'(\d{1,3})\s*학점(?:을|를|만)?\s*(?:만\s*)?(?:이수|취득|수강)(?:한|했|하고|하여|해서?\s)')
+_READ_NOW = re.compile(r'(\d{1,3})\s*학점(?:을|를)?\s*(?:현재\s*|지금\s*)?(?:수강|이수|듣는)\s*중')
+_YEAR_TOTAL = re.compile(r'([1-4])\s*학년\s*(?:때|에)\S{0,2}\s*(?:\S+\s+)?(\d{1,3})\s*(?:학점)?\s*(?:들었|땄|이수|채웠|받았)')
+
+
+def bare_total(said, reading):
+    """구분 없이 짧게 말한 총 학점. 이번 질문을 고르기가 풀어 쓴 문장이 있으면 그것을 먼저 본다."""
+    for m in _READ_TOTAL.finditer(reading):
+        if not re.search(r'(?:%s)\S{0,2}\s*$|(?:에|만)\s*$' % '|'.join(p for _n, p in _KIND), reading[max(0, m.start() - 12) : m.start()]):
+            return float(m[1])
+    for text in reversed(said):
+        for m in _BARE_TOTAL.finditer(text):
+            before = text[: m.start()]
+            if not _ABOUT_PLAN.search(before) and not _kind_before(before) and not re.search(r'(?:평점|점수|토익|성적|학번은?|번호)\S{0,2}\s*$', before):
+                return float(m[1] or m[2])
+    return None
+
+
+_SAID_NOW = re.compile(r'이번(?:에|\s*학기(?:에|는|엔)?)\s*(?:총\s*)?(\d{1,2})\s*(?:학점)?\s*(?:을|를)?\s*(?:듣는|듣고|신청했|신청해|수강)')
+
+
+def taking_now(said, reading):
+    """지금 듣고 있다고 말한 총 학점. 고르기가 풀어 쓴 문장을 먼저 보고, 없으면 앞에서 한 말을 본다."""
+    m = _READ_NOW.search(reading)
+    if m and not re.search(r'(?:%s)\S{0,2}\s*$' % '|'.join(p for _n, p in _KIND), reading[max(0, m.start() - 10) : m.start()]):
+        return float(m[1])
+    return next((float(m[1]) for m in map(_SAID_NOW.search, reversed(said)) if m), None)
+
+
+def years_told(said):
+    """'1학년 때는 36학점 들었거든요' → {1: 36}."""
+    return {int(m[1]): float(m[2]) for text in said for m in _YEAR_TOTAL.finditer(text)}
+
+
 def complete(had):
     """전공필수 + 전공선택 = 전공, 교양 + 전공 + 자유선택 = 총 학점. 말한 총 학점이 그 합보다 작으면 잘못 읽은 것으로 본다."""
     had = dict(had)
@@ -95,3 +135,11 @@ def complete(had):
         if had.get('전체', -1) < total:
             had['전체'] = total
     return had
+
+
+def by_term_total(said):
+    """학기를 붙여 말한 학점의 합('2학년 1학기에 15학점 들었어요')."""
+    terms = {}
+    for text in said:
+        terms.update(_one(re.sub(r'\s+', ' ', str(text)), True)[1])
+    return sum(terms.values())

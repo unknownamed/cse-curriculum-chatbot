@@ -42,6 +42,7 @@ _BEHIND = re.compile(
     r'뒤처|뒤쳐|뒤떨어|뒤진|뒤졌|늦(?:은|었|나|어진|춰진|냐|는\s*(?:거|건|편))|(?:느린|빠른)\s*(?:거|건|편|가|지)|밀린\s*(?:거\S{0,3}|건\S{0,2}|편\S{0,3}|셈\S{0,3})\s*(?:$|[?.!~,])|밀렸'
     r'|(?:권장|배분표?|계획|표|보통|평균|남들)\S{0,2}(?:보다|보단|에\s*비해)[^.?!]{0,20}(?:몇|얼마|모자|부족|적|많|덜|더)'
     r'|페이스|진도|잘\s*따라|따라(?:가|오)고\s*있|따라온|따라왔|따라\s*잡|학점\S{0,2}\s*(?:너무\s*)?(?:적은|많은)\s*(?:편|거|건)|(?:적게|덜|많이|더)\s*(?:들은|듣는|채운)\s*편|과하게\s*(?:들|채)'
+    r'|(?:들었|들어\s*놨|들어놓|채웠|이수했)어?야\s*\S{1,3}\s*(?:만큼|양|정도)|덜\s*(?:들은|채운)\s*(?:쪽|상태)'
 )
 _CATCH_UP = re.compile(r'따라\s*잡|만회|메(?:우|꾸|울|꿀)|돌아(?:오|와|가)|맞춰(?:지|져|질)|맞(?:추|출|아지)|정상|만큼|대로|수준')
 _CATCH_UP_ONLY = re.compile(r'따라\s*잡|만회|밀린\s*(?:거|것|만큼|학점)')
@@ -147,14 +148,14 @@ def _until(q):
 
 # 고르기가 풀어 쓴 문장에서 견주거나 맞추는 말. 없으면 배분표에 적힌 값을 물은 것이다('3학년 때 한 학기에 몇 학점씩 듣게 짜여 있는지')
 _COMPARING = re.compile(
-    r'부족|차이|초과|미달|도달|맞[추춰는게나아죠지으]|밀리|밀린|밀렸|따라잡|메우|메꾸|앞서|앞선|뒤처|뒤쳐|늦|느린|느리|부합|적절|정상|충족|일치|모자|비교|대비|적은지|적게|많이\s*들|많은지|계획대로|비는|처지|채우|채워|쉬어도|빠르|빠른|빨라|속도|페이스|여유|널널|널럴|보통|적정|수준|괜찮|ㄱㅊ|갠찮|제때'
+    r'부족|차이|초과|미달|도달|맞[추춰는게나아죠지으]|밀리|밀린|밀렸|따라잡|메우|메꾸|앞서|앞선|뒤처|뒤쳐|늦|느린|느리|부합|적절|정상|충족|일치|모자|비교|대비|적은지|적게|많이\s*들|많은지|계획대로|비는|처지|채우|채워|쉬어도|빠르|빠른|빨라|속도|페이스|여유|널널|널럴|보통|적정|수준|괜찮|ㄱㅊ|갠찮|제때|넘[기긴겼는]'
 )
 # 앞 답이 배분표로 한 답이었는가
 _COMPARED = re.compile(r'배분|학기\S*\s*(?:\S+\s+){0,2}\d+학점\S*\s*(?:\S+\s+)?배정|권장\s*(?:계획|학점)|계획(?:보다|과|된|대로|표|만큼|에|을|\s*대비)')
 _ROOM = re.compile(r'빠르|빠른|빨라|여유|널널|널럴|앞서|뒤처|뒤쳐')
 # 이어서 학점을 묻는 말
 _GOES_ON = re.compile(
-    r'얼마|몇\s*학점|모자|부족|비[는어었]|빠진|밀[려렸리린]|맞|처[지졌]|충분|적[은게어]|많[은이]|넘[치는어]|앞[서선]|채[우워운]|메[우꾸꿔]|따라|합[치하]|나[누눠]|늘리|줄이|들어도|들으면|빼면|치면|왜|안\s*들어|덜|더\s*들|붙으면|통과하|떨어지|만회|F\s*(?:뜨|맞|나오|받)\S*면'
+    r'얼마|몇\s*(?:학점|들)|모자|부족|비[는어었]|빠진|밀[려렸리린]|맞|처[지졌]|충분|적[은게어]|많[은이]|넘[치는어기긴겼]|앞[서선]|채[우워운]|메[우꾸꿔]|따라|합[치하]|나[누눠]|늘리|줄이|들어도|들으면|빼면|치면|왜|안\s*들어|덜|더\s*들|붙으면|통과하|떨어지|만회|F\s*(?:뜨|맞|나오|받)\S*면'
 )
 # 배분표를 떠나 다른 것을 묻는 말
 _LEAVES = re.compile(
@@ -178,11 +179,15 @@ def _knows_own(r):
     return bool(r.transcript or _from_words(r.sel, r.said))
 
 
+# '그럼 제 학번은 전필이랑 전선을 각각 얼마나 채워야 해요?' — 학번에 걸리는 졸업 기준을 물은 것
+_MY_YEAR = re.compile(r'(?:제|내|저희|우리)\s*학번(?:은|이면|한테|에게|이|에)')
+
+
 def _picked(r):
     """고르기가 배분표를 골랐고, 표의 값이 아니라 견줌을 묻는가."""
     if re.search(r'복수\s*전공|복전|부전공|연계\s*전공|융합\s*전공', r.q) and not re.search(r'안\s*하|말고|단일', r.q):
         return False
-    if 'I.TERM_PLAN' not in (r.sel.get('nodes') or []):
+    if 'I.TERM_PLAN' not in (r.sel.get('nodes') or []) or _MY_YEAR.search(r.q):
         return False
     return bool(_COMPARING.search(r.gist) or _COMPARING.search(r.q)) or _only_credit_nodes(r) and not _OTHER.search(r.q)
 
@@ -197,7 +202,7 @@ def _as_current(r):
     )
 
 
-_AS_CURRENT = re.compile(r'(?:20)?26\s*(?:학번|년도?|학년도)?\S{0,4}\s*(?:치고|치면|기준|가정)')
+_AS_CURRENT = re.compile(r'(?:20)?26\s*(?:학번|년도?|학년도)?\S{0,4}\s*(?:치고|치면|기준|가정)|(?:20)?26\s*(?:학번|년도?|학년도)?\s*(?:학점\s*)?(?:배분표|계획표?)')
 
 
 _CREDIT_NODES = ('R.GRAD', 'R.GE.MIN', 'R.GE.REMAIN', 'R.GE.BASIC', 'R.GE.BAL', 'R.GE.CAP', 'R.MAJOR', 'A.MAJOR', 'I.TERM_PLAN', 'G.GRAD', 'A.FREE')
@@ -215,11 +220,18 @@ def _still_credits(r):
     return len(r.q) <= 45 and not _OTHER.search(r.q) and _only_credit_nodes(r)
 
 
+def _turns_to_course(r):
+    """견주던 끝에 과목 하나의 학점이나 이수 여부로 넘어갔는가('졸논은 몇 학점인데', '대영은 들은 걸로 되어 있어요?')."""
+    if _SUPPOSES.search(r.q) or _COMPARING.search(r.q):
+        return False
+    return bool(course_rules.courses_named_or_short(r.kg, r.q) or re.search(r'라는\s*과목|과목의\s*(?:학점|이수)', r.gist))
+
+
 def _continues(r):
     """배분표와 견준 앞 답에 이어 학점을 묻는가."""
     if _as_current(r):
         return True
-    if not r.answers or _LEAVES.search(r.q) or _about_one_course(r.kg, r.q) and not re.search(r'학점|전공|교양|전필|계획', r.q):
+    if not r.answers or _LEAVES.search(r.q) or _turns_to_course(r) or _about_one_course(r.kg, r.q) and not re.search(r'학점|전공|교양|전필|계획', r.q):
         return False
     if _COMPARED.search(str(r.answers[-1])) or len(r.answers) > 1 and _COMPARED.search(str(r.answers[-2])) and (_ROOM.search(r.previous) or _BEHIND.search(r.previous)):
         return bool(_GOES_ON.search(r.q) or _kinds_in(r.q) and len(r.q) <= 20 or _still_credits(r))
@@ -257,6 +269,10 @@ def _supposes(kg, q, first):
     return bool(_SUPPOSES.search(q) or not first and (re.search(r'\d+\s*학점|\d+\s*(?:만|씩|이면)', q) or course_rules.courses_named_or_short(kg, q)))
 
 
+# '교양은 됐고, 전공은 …' — 묻지 않겠다고 한 구분
+_SET_ASIDE = re.compile(r'(?:%s)\s*(?:은|는)?\s*(?:됐고|되었고|말고)' % '|'.join(p for _n, p in _KINDS))
+
+
 def read(r):
     """성적표가 있으면 본인 기록을 붙이도록 질문 대상을 바꾸고, sel[ASKED]에 꼴·구분·때를 적는다."""
     if r.route not in ('LOOKUP', 'PERSONAL', 'NO_EVIDENCE', 'CLARIFY'):
@@ -272,7 +288,7 @@ def read(r):
         shape = '표'
     if not shape:
         return
-    kinds = _kinds_in(r.q)
+    kinds = _kinds_in(_SET_ASIDE.sub(' ', r.q))
     if not kinds and r.before and _POINTS.search(r.q) and len(_kinds_in(r.before[-1])) == 1:
         kinds = _kinds_in(r.before[-1])
     r.sel[ASKED] = {'꼴': shape, '구분': kinds, '때': _until(r.q), '성적표': bool(r.transcript)}
@@ -344,7 +360,7 @@ def _earned_by_term(courses):
 
 
 _DONE = re.compile(
-    r'^[^.?!]{0,50}?(?:마치|마쳤(?!을|으면)|마친|끝났(?!을|으면)|끝냈|끝내|끝나고|끝낸|다녔|다닌|들었(?!을|으면)|들은|들어버|이수했(?!을|으면)|이수한|이수하고|지났|지나고)'
+    r'^[^.?!]{0,50}?(?:마치|마쳤(?!을|으면)|마친|끝났(?!을|으면)|끝난(?!\s*다)|끝냈|끝내|끝나고|끝낸|다녔|다닌|들었(?!을|으면)|들은|들어버|이수했(?!을|으면)|이수한|이수하고|지났|지나고)'
     r'|^\S{0,2}까지[^.?!]{0,30}?\d\s*(?:학점)?\s*(?:인데|이에요|이고|입니다|예요|이야|이면)'
     r'|^\s*(?:다\s*)?끝(?=\s*$|[.,!~ㅋㅎ])'
 )
@@ -403,9 +419,33 @@ def _from_words(sel, said):
     heard = heard.items() if isinstance(heard, dict) else heard
     had.update({part or '전체': float(v) for part, v in heard if v is not None})
     had = told_credits.complete({**had, **told_credits.read(said, finished)})
+    if finished and _bare(had):
+        total = told_credits.bare_total(said, reading)
+        if total and total >= sum(had.get(k) or 0 for k in ('전공', '교양')):
+            had['전체'] = total
+    finished, had = _with_years(said, finished, had)
     if not finished or not 0 < finished <= 8 or not had:
         return None
-    return Standing(finished, had, {}, said=True)
+    now = told_credits.taking_now(said, reading) if '전체' in had else None
+    return Standing(finished, had, {'전체': now} if now else {}, said=True)
+
+
+def _bare(had):
+    """총 학점을 아직 읽지 못했는가."""
+    return '전체' not in had
+
+
+def _with_years(said, finished, had):
+    """'(2학년 1학기에 15학점) 1학년 때는 36학점 들었거든요' — 지난 학년을 따로 말하면 그 뒤 학기에 말한 학점과 더한다."""
+    years = told_credits.years_told(said)
+    if not years or not finished or len(said) < 2:
+        return finished, had
+    past = [x for x in said if not told_credits.years_told([x])]
+    ends = [n for n in map(finished_terms, past) if n]
+    if not ends or max(ends) <= max(years) * 2 or set(years) != set(range(1, (max(ends) + 1) // 2)):
+        return finished, had
+    later = told_credits.by_term_total(past)
+    return (max(ends), {'전체': sum(years.values()) + later}) if later else (finished, had)
 
 
 # ── 셈 ──
@@ -585,6 +625,8 @@ def _aimed(said, finished):
     split = re.search(r'나[누눠]|씩|늘리|늘려', said[-1]) and '졸업' not in said[-1]
     if not split and not pace_table.ASKS_AMOUNT.search(said[-1]):
         return None
+    if re.search(r'막\s*학기|마지막\s*학기|(?<!\d)130(?!\d)', said[-1]) and finished < 8:
+        return 8
     for q in reversed(said[-4:]):
         kind, at = _until(q)
         if kind == '다음' and at:  # '2학기에' → 다음에 오는 2학기
@@ -617,6 +659,22 @@ def left_to_graduation(kg, user, sel, said, judged):
         answer = '%s학점(전공과 교양의 모자란 학점을 모두 채워야 함)' % number_text(left)
     row = {'그 가운데 ' + k: '%s학점' % number_text(v) for k, v in parts.items()}
     return answer_with(user, '졸업까지 남은 학점', answer, '지금까지 말한 학점으로 졸업까지 남은 학점이 모두 몇 학점인지 묻는다', 전제='말씀하신 학점이 맞다면', **row)
+
+
+_SUM_UNTIL = re.compile(r'누적|까지\s*(?:\S+\s+){0,3}(?:이수해야|들어야|채워야|있어야|배[분정]된)')
+
+
+def planned_until(kg, user, sel, said, judged):
+    """'3-2까지 다녔는데 원래 이쯤이면 몇 학점쯤 있어야 해?' — 본인 학점을 말하지 않고 그때까지의 배분만 물었다. 모델이 여섯 학기를 더하면 틀린다."""
+    gist = str(sel.get('question_resolved') or '')
+    if judged or sel.get('nodes') != ['I.TERM_PLAN'] or not _SUM_UNTIL.search(gist) or not re.search(r'몇|얼마|총', said[-1]) or not is_current_curriculum(kg, sel):
+        return user
+    upto = finished_terms(said[-1]) or (_until(gist)[1] if _until(gist)[0] == '학기' else None)
+    if not upto or not 0 < upto <= 8 or not pace_table.planned(kg, '전체', 1):
+        return user
+    names = _kinds_in(said[-1]) or ['전체', '교양', '전공']
+    values = {_named(k): '%s학점' % number_text(pace_table.planned(kg, k, upto)) for k in names if pace_table.planned(kg, k, upto) is not None}
+    return add_row(user, {'계산': '%s까지 배분된 학점의 합(16쪽 배분표)' % level_term(upto), **values, '배분표의 뜻': _MEANS})
 
 
 def _with_table(kg, user, sel, said, standing):

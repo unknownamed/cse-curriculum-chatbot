@@ -1830,6 +1830,7 @@ POINTED_RULES = (
     table_rules.mark_meaning,
     requirement_rules.gave_up,
     pace_rules.left_to_graduation,
+    pace_rules.planned_until,
 )
 
 
