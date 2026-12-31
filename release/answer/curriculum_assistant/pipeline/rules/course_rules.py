@@ -418,6 +418,10 @@ def _majors_to_move(kg, note, sel, q):
             for c in courses
         ):
             return [], []
+    if not courses and re.search(r'미뤄|미루', q):  # '3-1에 네 개는 빡센데 하나만 4학년으로 미뤄도 돼?'
+        named = by_name(kg)
+        said = [m.get('언급') if isinstance(m, dict) else m for m in (sel or {}).get('mentions') or []]
+        courses = [named[x] for x in said if x in named]
     in_one = [
         c
         for c in courses
@@ -486,7 +490,10 @@ def _in_other_grade(courses, in_several_grades, grade, term):
         for when, names in printed.items()
     )
     closed = [c['name'] for c in courses if term and term not in _terms_printed(c)]
-    if not term:
+    only = {t for c in courses for t in _terms_printed(c)}
+    if not term and grade and len(only) == 1:
+        fits = '. %s학기에만 열리므로 %s학년에 듣는다면 %s학년 %s학기' % (*only, grade, grade, *only)
+    elif not term:
         fits = ''
     elif closed:
         fits = '. %s: 편성표에서 %s학기에 열리지 않아 %s학년 %s학기에는 개설 학기가 맞지 않음' % (
@@ -1917,7 +1924,8 @@ def goal_of_university(kg, user, sel, said, judged):
     ):
         return user
     goals = next(
-        (f['value'] for f in node.get('facts') or [] if f.get('label') == '설명 항목' and isinstance(f['value'], list)), []
+        (f['value'] for f in node.get('facts') or [] if f.get('label') == '설명 항목' and isinstance(f['value'], list)),
+        [],
     )
     named = [
         number for number, text in enumerate(goals, 1) if any(flat(w)[:3] in flat(q) for w in _telling_words(text))
@@ -2353,7 +2361,11 @@ def _kinds_to_sum(q, previous):
 def why_zero(kg, user, sel, said, judged):
     """'산학캡스톤디자인1은 왜 0학점이에요?' — 까닭은 자료에 없다고 답한다."""
     q = said[-1]
-    courses = courses_named_or_short(kg, q)
+    courses = courses_named_or_short(kg, q) or [
+        by_name(kg)[m['언급']]
+        for m in sel.get('mentions') or []
+        if isinstance(m, dict) and m.get('언급') in by_name(kg)
+    ]
     if (
         not re.search(r'왜|이유|까닭|어째서', q)
         or not re.search(r'0\s*학점|영\s*학점|학점이\s*없', q)

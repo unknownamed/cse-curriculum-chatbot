@@ -37,10 +37,17 @@ _IF = re.compile(
 )
 
 
+# '취업핵심역량개발 그거 들으면'의 '그거' — 앞에 적은 과목을 다시 가리키는 말
+_THAT = re.compile(r'(?<=\S)\s*(?:그거|그것|이거|그\s*과목|이\s*과목)(?:를|을|만|도)?\s*$')
+
+# '그중에 미래설계법 들으면'의 '그중에'
+_AMONG = re.compile(r'^\s*(?:그\s*중에?서?|그\s*가운데서?|거기서?|거기에다?가?|여기서?|여기에다?가?)\s+')
+
+
 def supposed(kg, text, names):
     """'컴퓨터프로그래밍 들으면 이제 사회와문화만 남는 거죠?' — 말한 과목에 더해 앞으로 들을 과목. 이름을 끝까지 알아들을 때만."""
     m = _IF.search(str(text))
-    got = names_in(kg, m['x']) if m else None
+    got = names_in(kg, _THAT.sub('', _AMONG.sub('', m['x']))) if m else None
     return [n for n in got or [] if n not in names]
 
 

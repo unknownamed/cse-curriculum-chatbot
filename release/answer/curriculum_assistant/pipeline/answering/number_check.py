@@ -272,10 +272,31 @@ def allow(problems, answer, question, user, notes=None):
     problems = _share(transcript_context.quotients(problems, question, user), answer, question, user)
     if not _has(problems):
         return problems
+    if notes and _by_term_plan(user):
+        problems = _from_term_plan(problems, user, question, notes)
     table = (user or {}).get(transcript_context.TABLE_KEY)
+    if not table and notes:  # 표를 주고 식을 먼저 적게 한 질문(rules/pace_table.py)
+        known = _decimals(json.dumps(user, ensure_ascii=False) + ' ' + str(question or '')) | {Decimal(i) for i in range(1, 9)}
+        ok = written(notes, known)
+        problems = _without(problems, lambda v: Decimal(v) in ok)
     if not table:
         return _plain(problems, answer, question, user)
     return _from_record(problems, answer, question, user, notes, table)
+
+
+def _by_term_plan(user):
+    """학기별 배분표와 본인 학점의 표를 준 질문인가(rules/pace_table.py)."""
+    rows = (user or {}).get('계산')
+    return isinstance(rows, list) and any(isinstance(r, dict) and r.get('계산') == '학기별 배분표와 본인 학점' for r in rows)
+
+
+def _from_term_plan(problems, user, question, notes):
+    """적은 줄에서 식 없이 셈한 수: 적은 두 학점의 합·차('17.25 > 15' → 2.25)와 적은 몫의 반올림('20.67' → 20.7)."""
+    known = _decimals(json.dumps(user, ensure_ascii=False) + ' ' + str(question or '')) | {Decimal(i) for i in range(1, 9)}
+    ok = written(notes, known)
+    credits = {Decimal(n) for n in re.findall(r'(\d+(?:\.\d+)?)\s*학점', '\n'.join(str(x) for x in notes))} & (known | ok)
+    pairs = {abs(a - b) for a, b in permutations(credits, 2)} | {a + b for a, b in permutations(credits, 2)}
+    return _without(problems, lambda v: Decimal(v) in pairs | ok or '.' in v and any(_same(w, v) for w in ok))
 
 
 def _from_record(problems, answer, question, user, notes, table):

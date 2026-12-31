@@ -161,8 +161,17 @@ def excess(kg, user, sel, said, judged):
         return user
     if re.search(r'교양|전공|전선|전필', question):
         about = question
-    else:
-        about = str(said[-2]) if len(said) > 1 else ''
+    elif re.search(r'(?<!\d)78(?!\d)', question):  # '78 넘는 건 버려지는 건가요?' — 전공 기준 학점을 숫자로만 부른 것
+        about = '전공'
+    else:  # '이번 학기까지 다 통과하면요?'처럼 무엇인지 적지 않은 질문은 건너뛰고 그 앞을 본다
+        about = next(
+            (
+                str(t)
+                for t in reversed(said[-4:-1])
+                if re.search(r'교양|전공|전선|전필|균교|기교|자유\s*선택|잔여', str(t))
+            ),
+            '',
+        )
     if not re.search(r'전공|전선', about) or re.search(r'교양|균교|기교|복수|부전공|타\s*과|다른\s*과', about):
         return user
     if not judged and not is_current_curriculum(kg, sel):
@@ -236,12 +245,12 @@ def excess_ge(kg, user, sel, said, judged):
     """'34 넘은 거 중에 자유선택으로 쳐주는 게 있어?'·'교양도 초과하면 똑같아요?' — 34~42학점의 몫과 42학점을 넘긴 몫을 나누어 답한다."""
     question, resolved = str(said[-1]), str(sel.get('question_resolved') or '')
     if (
-        not re.search(r'넘[은친긴는치겨]|초과', question)
+        not re.search(r'넘[은친긴는치겨]|초과|34\s*(?:학점)?\s*(?:을|를)?\s*넘', question)
         or re.search(r'성적|평점|지워', question)
         or '교양' not in question + resolved
         or re.search(r'전공|전선|전필|균형|기초|확대|균교|기교', question)
         or not re.search(
-            r'버려|버리|날[아라려]|인정|쳐|똑같|같아|같은|자유\s*선택|잔여|어떻게|어디|의미|소용|들어가|넣|돌리|대신|세[나어]',
+            r'버려|버리|날[아라려]|인정|쳐|똑같|같아|같은|자유\s*선택|잔여|어떻게|어디|의미|소용|쓸모|들어가|넣|돌리|대신|세[나어]',
             question,
         )
     ):
@@ -260,7 +269,8 @@ def excess_ge(kg, user, sel, said, judged):
     have, mine = _own_general_credits(said, judged)
     sel['넘긴 학점으로 셈'] = True
     over_cap = have and have > 42 and len(said) > 1 and re.search(r'^\s*(?:그|아)?\s*(?:초과|넘[은친긴])', question)
-    if re.search(r'42|상한', question) or over_cap:
+    up_to_cap = re.search(r'34\D{1,12}42\s*(?:학점)?\s*(?:까지|안\s*되|이하|미만|사이)', question)
+    if (re.search(r'42|상한', question) or over_cap) and not up_to_cap:
         row = {
             '계산': '교양 42학점을 넘긴 학점이 졸업 잔여학점(자유선택 자리)으로 들어가는지',
             '답': '아니요, 들어가지 않음 — 42학점을 넘긴 몫은 졸업학점에도 잔여학점에도 들어가지 않음(총 취득학점과 성적에는 인정). 34학점을 넘겨 42학점까지의 몫(최대 8학점)은 졸업 잔여학점 자리를 채운 것으로 셈함'
@@ -270,7 +280,7 @@ def excess_ge(kg, user, sel, said, judged):
     else:
         row = {
             '계산': '교양 34학점을 넘겨 이수한 학점이 쓰이는 곳',
-            '답': '42학점까지는 셈함 — 34학점을 넘겨 42학점까지의 몫(최대 8학점)은 졸업 잔여학점(자유선택 자리)을 채운 것으로 셈하고, 42학점을 넘긴 몫은 졸업학점에도 잔여학점에도 들어가지 않음'
+            '답': '42학점까지는 셈함 — 34학점을 넘겨 42학점까지의 몫(최대 8학점)은 졸업학점에 들어가고 졸업 잔여학점(자유선택 자리)을 채운 것으로 셈하며, 42학점을 넘긴 몫은 졸업학점에도 잔여학점에도 들어가지 않음'
             + mine,
         }
     return _only_this_row(user, row, read)

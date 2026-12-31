@@ -161,7 +161,7 @@ def fill_empty(kg, turn):
     """고르기가 비었거나 자료에 있는 것을 없다고 했으면 채운다."""
     sel, state, question = turn.selection, turn.student_state, turn.utterance
     if turn.has_transcript:
-        empty_selection.fill(kg, sel)
+        empty_selection.asked_standard(kg, sel) or empty_selection.fill(kg, sel)
         transcript_context.resolved_courses(kg, sel, state)
     else:
         empty_selection.fill(kg, sel, wide=True) or empty_selection.by_area(kg, sel)

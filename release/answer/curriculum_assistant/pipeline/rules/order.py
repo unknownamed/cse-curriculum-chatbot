@@ -16,12 +16,16 @@ from ..understanding import said_courses, short_names
 from . import (
     after_answer,
     area_rules,
+    carried_rules,
     cohort_rules,
     course_rules,
     credit_rules,
     english_rules,
     follow_up_rules,
     older_cohort_rules,
+    pace_rules,
+    plan_rules,
+    pointing_rules,
     record_follow_up_rules,
     requirement_rules,
     student_type_rules,
@@ -633,7 +637,7 @@ def _same_foreign_student(r):
         and not _OTHER_ROLE.search(r.q)
         and not _BACK_HOME.search(r.q)
         and re.search(
-            r'필수|들어야|이수해야|채워야|필요|해야|맞나|맞아|맞죠|^\s*(?:그럼|그러면|그래서)?\s*(?:총|다\s*해서|전부|모두)?\s*몇\s*(?:학점|과목)',
+            r'^\s*(?:그럼|그러면)\s*(?:졸업\s*잔여|잔여|교양|기초교양|균형교양|전공|전필|전선|자유\s*선택)\s*(?:학점)?(?:은|는)\s*요?\s*[?？]*$|필수|들어야|이수해야|채워야|필요|해야|맞나|맞아|맞죠|^\s*(?:그럼|그러면|그래서)?\s*(?:총|다\s*해서|전부|모두)?\s*몇\s*(?:학점|과목)',
             r.q,
         )
         and r.target != transcript_context.OWN
@@ -1024,6 +1028,7 @@ def read_short(kg, sel, q, said, answers, transcript):
             _only_thanks,
             _only_wants_to_ask,
             _still_other_type,
+            _gave_up_other_type,
             _course_of_other_department,
             _outside_scope,
             _easy_courses,
@@ -1137,6 +1142,24 @@ def _leave_scope(sel, gist):
         course_list_scope='해당없음',
         question_resolved=gist,
     )
+
+
+def _gave_up_other_type(r):
+    """'복전 포기하면 지금까지 들은 경영 과목은 날아가나요?' — 그만두면 이미 이수한 과목이 자유선택으로 인정된다는 규정으로 답하게 한다."""
+    if not (
+        re.search(
+            r'(?:(?:부|복수|연계|융합|이중|다)\s*전공|제\s*2\s*전공|복전|부전|교직)\S{0,3}\s*(?:\S+\s+){0,2}?(?:포기|그만|중도|취소|접)',
+            r.q,
+        )
+        and re.search(r'과목|들은|들었|이수한|이수했|딴|날아|버리|버려|인정|옮', r.q)
+        and not re.search(r'들으면|들어야|몇\s*학점', r.q)
+        and 'RU.FREE_ELECTIVE' in r.kg.nodes
+        and 'RU.FREE_ELECTIVE' not in (r.sel.get('nodes') or [])
+    ):
+        return
+    r.sel.update(route='LOOKUP', nodes=['RU.FREE_ELECTIVE'], courses=[], cypher=None, list_courses=False)
+    r.sel['중도 포기'] = True
+    return True
 
 
 def _course_of_other_department(r):
@@ -1311,7 +1334,16 @@ def read_pointed(kg, sel, q, said, answers, state, transcript):
     if transcript:
         sel['학생 학과'] = str((state.get('transcript') or {}).get('department') or '')
     _apply_in_order(
-        (older_cohort_rules.read, _in_their_department, _passed_by_nickname, _test_named),
+        (
+            older_cohort_rules.read,
+            pace_rules.read,
+            _in_their_department,
+            _same_student_as_before,
+            carried_rules.read,
+            pointing_rules.read_partly_named,
+            _passed_by_nickname,
+            _test_named,
+        ),
         _reading(kg, sel, q, said, transcript, answers=answers, state=state),
     )
 
@@ -1336,6 +1368,14 @@ def _in_their_department(r):
             '%s 학생이 자기 학과에서 어떻게 인정받는지 묻는다. 이 챗봇은 컴퓨터공학과 단일전공 기준만 안내한다'
             % department,
         )
+        return True
+
+
+def _same_student_as_before(r):
+    """범위 밖으로 안내한 학생의 요건을 바로 이어 물었으면 범위 밖 안내를 잇는다."""
+    gist = pointing_rules.read_same_student(r)
+    if gist:
+        _leave_scope(r.sel, gist)
         return True
 
 
@@ -1713,10 +1753,57 @@ def write_short(kg, user, sel, said, judged=None):
 
 
 # 성적표를 넣은 대화의 이어 묻는 말과 이전 학번의 경과조치. POINTED_RULES보다 먼저 본다
-RECORD_RULES = older_cohort_rules.RULES + record_follow_up_rules.RULES
+RECORD_RULES = (
+    older_cohort_rules.RULES
+    + pace_rules.RULES
+    + carried_rules.RULES
+    + record_follow_up_rules.RULES
+    + pointing_rules.RULES
+)
+
+# 이어 물은 말을 고르기가 풀어 쓴 문장으로도 찾아볼 규칙. 학생의 말투에 맞춘 다른 규칙은 풀어 쓴 문장에 대면 엉뚱하게 맞는다
+_SAME_IN_READING = (
+    course_rules.why_zero,
+    transcript_rules.per_term,
+    credit_rules.two_said,
+    credit_rules.short,
+    credit_rules.rest_two,
+)
+
+_FILLS_REST = re.compile(
+    r'(?:졸업\s*잔여|잔여\s*학점|자유\s*선택)[^.?]{0,40}?(전공|교양)\s*(?:과목|학점)?\s*(?:으로|을|를|이|도)?[^.?]{0,32}?(?:대체|대신|채우|채울|충족|메우|메꾸)'
+)
+
+
+def fill_kind_by_reading(sel, said):
+    """'(그럼 자유는 >) 그 자유 대신 전공을 하나 더 넣는 건 안 돼?' — 무엇으로 채울지를 말투에서 못 읽었으면 풀어 쓴 문장에서 읽는다."""
+    if len(said) < 2 or sel.get('채울 구분'):
+        return
+    reading = str(sel.get('question_resolved') or '')
+    found = _FILLS_REST.search(reading)
+    if found and not re.search(r'교양\s*잔여|복수|부전공|초과|넘', reading):
+        sel['채울 구분'] = found[1]
+
+
+@base_only(unchanged(1))
+@guarded(2)
+def write_by_reading(kg, user, sel, said, judged=None):
+    """이어 물은 말에 맞는 규칙이 없었으면, 고르기가 풀어 쓴 문장으로 학기 수·말한 학점의 합을 묻는 규칙을 한 번 더 찾는다."""
+    said, reading = [str(x) for x in said or ['']], str(sel.get('question_resolved') or '')
+    if sel.get('고침') or len(said) < 2 or not reading or re.search(r'"계산"의', str(user.get('질문 풀이'))):
+        return user
+    rules = _SAME_IN_READING if re.search(r'왜|이유|까닭', said[-1]) else _SAME_IN_READING[1:]
+    user, rule = _first_change(rules, kg, user, sel, [*said[:-1], reading], judged)
+    if rule:
+        sel['고침'] = rule.__name__
+    return user
+
 
 POINTED_RULES = (
+    *plan_rules.RULES,
     transcript_rules.course_status,
+    transcript_rules.the_one_i_took,
+    student_type_rules.restricted_i_took,
     student_type_rules.restrict_own,
     transcript_rules.claim,
     transcript_rules.can_then,
@@ -1740,6 +1827,9 @@ POINTED_RULES = (
     cohort_rules.two_cohorts,
     course_rules.why_zero,
     table_rules.mark,
+    table_rules.mark_meaning,
+    requirement_rules.gave_up,
+    pace_rules.left_to_graduation,
 )
 
 

@@ -171,7 +171,7 @@ def courses_named(kg, text):
     seen = flat(' '.join(c['name'] for c in found))
     for word in re.findall(r'[가-힣A-Za-z0-9]{2,14}', str(text)):
         word = re.sub(r'(?:이랑|랑|하고|과|와|은|는|을|를|도|만)$', '', word)
-        if len(word) < 2 or word in seen:
+        if len(word) < 2 or word in seen or re.fullmatch(r'(?:전공|교양|학점|졸업|필수|선택)(?:이|가|에|의|로)', word):
             continue
         courses = {kg.courses[i]['name']: kg.courses[i] for i in _codes_called(kg, word) if i in kg.courses}
         if len(courses) == 1 and next(iter(courses)) not in [c['name'] for c in found]:

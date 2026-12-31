@@ -250,6 +250,8 @@ def _computed_values(rows, left, user):
         values |= _numbers(str(r.get('기준 원문 표기') or ''))  # '57(35)'
     for a, n in turns_of(user, user.get('질문'), text):  # '31학점을 두 학기에 → 15.5학점씩'
         values |= {_up(a, n), n * _up(a, n), a / n, round(a / n, 1), round(a / n, 2)}
+    for m in re.finditer(r'\d{1,3}\(\d{1,3}\)', _evidence_text(user)):  # 경과조치 표의 '57(35)'
+        values |= _numbers(m[0])
     values |= credit_rules.whole_left(user, text)  # '교양 30학점과 전공 60학점 … 졸업까지 40학점'
     values |= credit_rules.numbers_of(user.get('프로그램이 확정한 값') or [])  # 더 들은 뒤 학점·상한 적용 학점
     for r in user.get('계산') or []:

@@ -9,7 +9,16 @@ import re
 from ..graduation.course_status import credit_cap
 from ..graduation import question_focus, term_plan
 from . import area_rules, course_rules
-from .shared import about_own_record, answer_with, area_key, flat, is_judged, letter_grade, number_text, requirement_rows
+from .shared import (
+    about_own_record,
+    answer_with,
+    area_key,
+    flat,
+    is_judged,
+    letter_grade,
+    number_text,
+    requirement_rows,
+)
 from .transcript_rules import (
     FAILED_GRADES,
     in_progress,
@@ -30,7 +39,9 @@ _COUNTS_TAKING = re.compile(
     r'(?:수강\s*중|듣는\s*중|듣고\s*있는|지금\s*듣는|이번\s*학기)\S{0,3}\s*(?:과목|거|것|건)?\S{0,2}\s*(?:도|까지|포함|넣|합치|다\s*(?:붙|통과|패스))'
 )
 
-_NOT_ON_TRANSCRIPT = re.compile(r'(?:성적표|기록|내역)\S{0,3}\s*(?:\S+\s*)?(?:빠져|빠졌|없|안\s*(?:나|들어|찍|뜨))')
+_NOT_ON_TRANSCRIPT = re.compile(
+    r'(?:성적표|기록|내역)\S{0,3}\s*(?:\S+\s*)?(?:빠져|빠졌|없|안\s*(?:나|들어|찍|뜨|떴|떠|보이))'
+)
 
 
 _NOTHING_LEFT = re.compile(
@@ -40,7 +51,9 @@ _NOTHING_LEFT = re.compile(
 
 def _asks_nothing_left(kg, text):
     """과목을 말하지 않고 이제 남은 것이 없는지만 짧게 묻는가."""
-    return bool(_NOTHING_LEFT.search(text)) and len(flat(text)) <= 30 and not course_rules.courses_named_or_short(kg, text)
+    return (
+        bool(_NOTHING_LEFT.search(text)) and len(flat(text)) <= 30 and not course_rules.courses_named_or_short(kg, text)
+    )
 
 
 def _supposed_so_far(kg, said, judged):
@@ -88,7 +101,12 @@ def added_so_far(kg, user, sel, said, judged):
     """'(나 전공 얼마나 했어 > 수강중인 것도 넣어줘) 거기에 사물인터넷까지 들으면?'·'영상처리도 들었는데 성적표엔 빠져 있네 그것도 치면?' — 앞의 가정까지 이어 더한 학점을, 더하기 전 값과 함께 답에 넣는다."""
     q = said[-1]
     named = course_rules.courses_named_or_short(kg, q)
-    if not is_judged(judged) or not named or not _SUPPOSES.search(q) or re.search(r'남|모자|부족|졸업|끝|언제|빼|빠지면', q):
+    if (
+        not is_judged(judged)
+        or not named
+        or not _SUPPOSES.search(q)
+        or re.search(r'남|모자|부족|졸업|끝|언제|빼|빠지면', q)
+    ):
         return user
     taking = {str(c.get('과목명')) for c in in_progress(judged)}
     if any(c['name'] in taking for c in named):  # 지금 듣는 과목을 통과했을 때는 transcript_rules.after_pass가 본다
@@ -115,7 +133,10 @@ def added_so_far(kg, user, sel, said, judged):
         counted.append('지금 듣는 과목(모두 통과한다고 볼 때)')
     if earlier:
         counted.append('앞에서 말한 ' + ', '.join(c['name'] for c in earlier))
-    short = '기준 %s, %s' % (then.get('기준'), '%s학점 부족' % number_text(then['부족']) if then.get('부족') else '충족')
+    short = '기준 %s, %s' % (
+        then.get('기준'),
+        '%s학점 부족' % number_text(then['부족']) if then.get('부족') else '충족',
+    )
     return answer_with(
         user,
         '%s까지 넣은 %s 학점' % (names, kind[0]),
@@ -164,7 +185,8 @@ def all_done(kg, user, sel, said, judged):
 
 
 _MUST_PASS = re.compile(
-    r'(?:떨어지면|망하면|망치면|놓치면|F\s*(?:받으면|뜨면|나오면|맞으면))\s*(?:절대\s*|진짜\s*)?(?:안\s*(?:되|돼|됨)|큰일|곤란|망)|꼭\s*(?:통과|붙어|패스)', re.I
+    r'(?:떨어지면|망하면|망치면|놓치면|F\s*(?:받으면|뜨면|나오면|맞으면))\s*(?:절대\s*|진짜\s*)?(?:안\s*(?:되|돼|됨)|큰일|곤란|망)|꼭\s*(?:통과|붙어|패스)',
+    re.I,
 )
 
 
@@ -198,7 +220,11 @@ def must_pass(kg, user, sel, said, judged):
     return answer_with(
         user,
         '지금 듣는 과목 가운데 떨어지면 필수 요건이 비는 과목',
-        '%d과목 — %s' % (len(needed), ', '.join(needed)) if needed else '없음 — 어느 과목이 떨어져도 빠지는 필수 과목이나 영역은 없음',
+        (
+            '%d과목 — %s' % (len(needed), ', '.join(needed))
+            if needed
+            else '없음 — 어느 과목이 떨어져도 빠지는 필수 과목이나 영역은 없음'
+        ),
         '지금 듣는 과목 가운데 떨어지면 안 되는 것(꼭 다시 들어야 하는 것)을 묻는다. 나머지 과목은 떨어지면 학점만 줄어든다고 나누어 쓰고, 모자란 학점의 목록은 늘어놓지 않는다',
         떨어지면_학점만_줄어드는_과목=', '.join(others) or None,
     )
@@ -263,7 +289,9 @@ def in_one_term(kg, user, sel, said, judged):
     if not m or not is_judged(judged) or len(said) < 2 or course_rules.courses_named_or_short(kg, q):
         return user
     recent = ' '.join(said[-2:])
-    if not re.search(r'남|더\s*(?:들|이수|해야)|부족|모자|빠[진졌]|필요|채[우워]', recent) or re.search(r'전선|전공\s*선택', q):
+    if not re.search(r'남|더\s*(?:들|이수|해야)|부족|모자|빠[진졌]|필요|채[우워]', recent) or re.search(
+        r'전선|전공\s*선택', q
+    ):
         return user
     left, rest = _left_to_take(kg, judged, bool(re.search(r'전필|전공\s*필수|필수', recent)))
     if not left or any(not terms for _name, terms, _when in left):
@@ -319,7 +347,10 @@ def retake_when(kg, user, sel, said, judged):
     q = said[-1]
     if (
         not re.search(r'재수강|재이수|다시\s*(?:들|수강)', q)
-        or not re.search(r'(?:언제|몇\s*학기|어느\s*학기|무슨\s*학기)\S{0,3}\s*(?:에\s*)?(?:또\s*|다시\s*)?(?:열|개설|들|있|가능|해야|하)', q)
+        or not re.search(
+            r'(?:언제|몇\s*학기|어느\s*학기|무슨\s*학기)\S{0,3}\s*(?:에\s*)?(?:또\s*|다시\s*)?(?:열|개설|들|있|가능|해야|하)',
+            q,
+        )
         or re.search(r'신청|기간|며칠|날짜|몇\s*월|까지', q)
         or course_rules.courses_named_or_short(kg, q)
         or len(said) < 2
@@ -330,10 +361,16 @@ def retake_when(kg, user, sel, said, judged):
         return user
     names = ', '.join(c['name'] for c in courses)
     if len(courses) == 1:
-        text = '%s학기 — %s은 %s 과목' % ('·'.join(sorted(course_rules.terms_of(courses[0]))), names, course_rules.opens_text(courses[0]))
+        text = '%s학기 — %s은 %s 과목' % (
+            '·'.join(sorted(course_rules.terms_of(courses[0]))),
+            names,
+            course_rules.opens_text(courses[0]),
+        )
     else:
         text = ', '.join('%s은 %s' % (c['name'], course_rules.opens_text(c)) for c in courses)
-    return answer_with(user, '%s이 열리는 학기' % names, text, '앞에서 말한 과목(%s)을 다시 들으려면 언제 열리는지 묻는다' % names)
+    return answer_with(
+        user, '%s이 열리는 학기' % names, text, '앞에서 말한 과목(%s)을 다시 들으려면 언제 열리는지 묻는다' % names
+    )
 
 
 def retake_once(kg, user, sel, said, judged):
@@ -341,7 +378,10 @@ def retake_once(kg, user, sel, said, judged):
     q = said[-1]
     if (
         not re.search(r'(?:재수강|재이수|다시\s*(?:들|수강|이수)|또\s*들(?!어)|두\s*번\s*들(?!어))\S{0,6}', q)
-        or not re.search(r'\d+\s*학점\s*(?:이|으로)?\s*(?:되|돼|인정|쳐|치)|두\s*배|학점\s*(?:이|은|도)?\s*(?:또|두\s*번|중복|합쳐|합산|더\s*(?:쌓|늘))', q)
+        or not re.search(
+            r'\d+\s*학점\s*(?:이|으로)?\s*(?:되|돼|인정|쳐|치)|두\s*배|학점\s*(?:이|은|도)?\s*(?:또|두\s*번|중복|합쳐|합산|더\s*(?:쌓|늘))',
+            q,
+        )
         or re.search(r'남|모자|부족|졸업|몇\s*학점', q)
     ):
         return user
@@ -393,7 +433,8 @@ def first_said_course(kg, user, sel, said, judged):
     return answer_with(
         user,
         '맨 먼저 말한 과목(%s)이 열리는 학기' % course['name'],
-        '%s학기 — %s은 %s 과목' % ('·'.join(sorted(course_rules.terms_of(course))), course['name'], course_rules.opens_text(course)),
+        '%s학기 — %s은 %s 과목'
+        % ('·'.join(sorted(course_rules.terms_of(course))), course['name'], course_rules.opens_text(course)),
         '이 대화에서 맨 먼저 물은 과목인 %s이 언제 다시 열리는지 묻는다' % course['name'],
     )
 
@@ -414,7 +455,14 @@ def area_open(kg, user, sel, said, judged):
     if term not in ('1', '2') or not credits:
         return user
     area = kg.nodes[ids[0]]['name']
-    area = next((str(c['attrs']['area']) for c in kg.courses.values() if c['attrs'].get('area') and area_key(c['attrs']['area']) in area_key(area)), None)
+    area = next(
+        (
+            str(c['attrs']['area'])
+            for c in kg.courses.values()
+            if c['attrs'].get('area') and area_key(c['attrs']['area']) in area_key(area)
+        ),
+        None,
+    )
     courses = [
         c
         for c in _area_courses(kg, area)
@@ -426,7 +474,8 @@ def area_open(kg, user, sel, said, judged):
     return area_rules.list_row(
         kg,
         user,
-        '%s 영역의 %s학점 과목 가운데 %s학기에 열리는 것%s' % (area, credits[-1], term, '(%d과목 가운데 5개)' % len(courses) if few else ''),
+        '%s 영역의 %s학점 과목 가운데 %s학기에 열리는 것%s'
+        % (area, credits[-1], term, '(%d과목 가운데 5개)' % len(courses) if few else ''),
         courses[:5] if few else courses,
         '앞에서 말한 영역과 학점에 맞고 %s학기에 열리는 과목을 묻는다' % term,
     )
@@ -442,23 +491,45 @@ def dropped(kg, user, sel, said, judged):
         not judged
         or not about_own_record(sel)
         or not re.search(r'드랍|드롭|수강\s*(?:철회|포기|취소)|(?<![A-Za-z])W(?![A-Za-z])', q)
-        or re.search(r'하면|할까|될까|되나|언제|방법|기간|영향|불이익|돼|가능|학점|들어가|말고|빼고|뺀|(?<![A-Za-z])F(?![A-Za-z])|에프', q)
+        or re.search(
+            r'하면|할까|될까|되나|언제|방법|기간|영향|불이익|돼|가능|학점|들어가|말고|빼고|뺀|(?<![A-Za-z])F(?![A-Za-z])|에프',
+            q,
+        )
         or course_rules.courses_named_or_short(kg, q)
     ):
         return user
     rows = [c for c in judged[1] if letter_grade(c) == 'W']
     if not rows:
-        return answer_with(user, '중간에 그만둔(W) 과목', '없음 — 성적표에 W로 적힌 과목이 없음', '성적표에서 드랍한 과목을 묻는다')
+        return answer_with(
+            user, '중간에 그만둔(W) 과목', '없음 — 성적표에 W로 적힌 과목이 없음', '성적표에서 드랍한 과목을 묻는다'
+        )
     passed, by_name = passed_names(judged), course_rules.by_name(kg)
 
     def one(c):
         name = str(c.get('과목명'))
         kind = course_rules.kind_of(by_name[name]) if name in by_name else str(c.get('이수구분'))
-        return '%s(%s, %s-%s학기, %s)' % (name, kind, c.get('년도'), c.get('학기'), '그 뒤에 이수함' if name in passed else '아직 이수하지 않음')
+        return '%s(%s, %s-%s학기, %s)' % (
+            name,
+            kind,
+            c.get('년도'),
+            c.get('학기'),
+            '그 뒤에 이수함' if name in passed else '아직 이수하지 않음',
+        )
 
     return answer_with(
-        user, '중간에 그만둔(W) 과목', '%d과목 — %s' % (len(rows), ', '.join(map(one, rows))), '성적표에서 드랍한 과목을 묻는다. F를 받은 과목과 나누어 쓴다'
+        user,
+        '중간에 그만둔(W) 과목',
+        '%d과목 — %s' % (len(rows), ', '.join(map(one, rows))),
+        '성적표에서 드랍한 과목을 묻는다. F를 받은 과목과 나누어 쓴다',
     )
+
+
+def still_low(judged):
+    """D로 남아 있는 과목과 성적. 다시 이수해 올린 과목은 뺀다(성적표는 이수한 차례대로다)."""
+    last = {
+        str(c['과목명']): letter_grade(c) for c in judged[1] if letter_grade(c) and letter_grade(c) not in FAILED_GRADES
+    }
+    return {name: grade for name, grade in last.items() if grade.startswith('D')}
 
 
 def worth_retaking(kg, user, sel, said, judged):
@@ -473,15 +544,21 @@ def worth_retaking(kg, user, sel, said, judged):
     ):
         return user
     passed = passed_names(judged)
-    low = {str(c['과목명']): letter_grade(c) for c in judged[1] if letter_grade(c) in ('D+', 'D0')}
-    failed = {str(c['과목명']): letter_grade(c) for c in judged[1] if letter_grade(c) in FAILED_GRADES and str(c['과목명']) not in passed}
+    low = still_low(judged)
+    failed = {
+        str(c['과목명']): letter_grade(c)
+        for c in judged[1]
+        if letter_grade(c) in FAILED_GRADES and str(c['과목명']) not in passed
+    }
     if not low and not failed:
         return user
     parts = []
     if low:
         parts.append('D를 받은 과목 %d개: %s' % (len(low), ', '.join('%s %s' % x for x in low.items())))
     if failed:
-        parts.append('아직 학점을 얻지 못한 과목 %d개: %s' % (len(failed), ', '.join('%s %s' % x for x in failed.items())))
+        parts.append(
+            '아직 학점을 얻지 못한 과목 %d개: %s' % (len(failed), ', '.join('%s %s' % x for x in failed.items()))
+        )
     return answer_with(
         user,
         '성적이 낮아 재수강을 생각해 볼 만한 과목',
@@ -569,26 +646,38 @@ def liberal_group(kg, user, sel, said, judged):
     if not every:
         return user
     total = number_text(sum(float(c.get('학점') or 0) for c in every))
-    if group == '확대교양' and here and re.search(r'(?:너무|넘|과하게|지나치게)\s*(?:많|마니)|많이\s*들(?:었나|엇나|은\s*(?:거|건))', q):
+    if (
+        group == '확대교양'
+        and here
+        and re.search(r'(?:너무|넘|과하게|지나치게)\s*(?:많|마니)|많이\s*들(?:었나|엇나|은\s*(?:거|건))', q)
+    ):
         have, cap = _liberal_and_cap(kg, judged)
         if have is None or cap is None:
             return user
         return answer_with(
             user,
             '확대교양을 너무 많이 들었는지',
-            '아니요 — 확대교양 %s학점은 모두 교양 학점으로 들어감. 교양은 졸업학점에 %s학점까지 인정되는데 지금 교양은 %s학점'
-            % (total, number_text(cap), number_text(have))
-            if have <= cap
-            else '교양 전체가 %s학점이라 인정 상한 %s학점을 %s학점 넘음 — 넘은 만큼은 졸업학점에 들어가지 않음. 확대교양은 %s학점'
-            % (number_text(have), number_text(cap), number_text(have - cap), total),
+            (
+                '아니요 — 확대교양 %s학점은 모두 교양 학점으로 들어감. 교양은 졸업학점에 %s학점까지 인정되는데 지금 교양은 %s학점'
+                % (total, number_text(cap), number_text(have))
+                if have <= cap
+                else '교양 전체가 %s학점이라 인정 상한 %s학점을 %s학점 넘음 — 넘은 만큼은 졸업학점에 들어가지 않음. 확대교양은 %s학점'
+                % (number_text(have), number_text(cap), number_text(have - cap), total)
+            ),
             '확대교양으로 들은 학점이 버려지는 것이 있는지 묻는다',
             들은_확대교양=_named_credits(every),
         )
     if here or len(said) < 2:
         return user
-    if re.fullmatch(r'(?:그럼|그러면|근데)?(?:뭐뭐|뭐|뭘|머머|어떤거|어떤걸|무슨과목|어떤과목)(?:를|을)?(?:들었|들은|들엇|이수했)\S{0,5}', flat(q)) and re.search(dict(_GROUPS)[group], said[-2]):
+    if re.fullmatch(
+        r'(?:그럼|그러면|근데)?(?:뭐뭐|뭐|뭘|머머|어떤거|어떤걸|무슨과목|어떤과목)(?:를|을)?(?:들었|들은|들엇|이수했)\S{0,5}',
+        flat(q),
+    ) and re.search(dict(_GROUPS)[group], said[-2]):
         return answer_with(
-            user, '%s으로 이수한 과목' % group, '%d과목 %s학점 — %s' % (len(every), total, _named_credits(every)), '앞에서 말한 %s에서 들은 과목이 무엇인지 묻는다' % group
+            user,
+            '%s으로 이수한 과목' % group,
+            '%d과목 %s학점 — %s' % (len(every), total, _named_credits(every)),
+            '앞에서 말한 %s에서 들은 과목이 무엇인지 묻는다' % group,
         )
     said_here = [area for area in rows if area_key(area) in area_key(q)]
     if re.search(r'나머지(?:는|들은|가|도)?', q) and said_here and len(rows) > len(said_here):
@@ -605,7 +694,9 @@ def liberal_group(kg, user, sel, said, judged):
 def liberal_for_rest(kg, user, sel, said, judged):
     """'(1학점 남음) 교양 하나 더 듣는 걸로 될까요' — 교양이 이미 인정 상한에 닿았으면 교양으로는 채울 수 없고 무엇으로 채우는지를 답에 넣는다."""
     q = said[-1]
-    if not is_judged(judged) or not re.search(r'교양\s*(?:과목\s*)?(?:하나|한\s*(?:과목|개)|\d\s*학점)?\s*(?:만\s*)?(?:더|추가로?)\s*(?:듣|들)', q):
+    if not is_judged(judged) or not re.search(
+        r'교양\s*(?:과목\s*)?(?:하나|한\s*(?:과목|개)|\d\s*학점)?\s*(?:만\s*)?(?:더|추가로?)\s*(?:듣|들)', q
+    ):
         return user
     if not re.search(r'되|될|돼|채[우워]|끝|충분', q) or re.search(r'교양\s*(?:은|이|도)?\s*(?:다\s*)?채[우워]', q):
         return user
@@ -635,21 +726,35 @@ def liberal_plan(kg, user, sel, said, judged):
         return user
     last = max(i for i, credits in enumerate(plan) if credits)
     until = '%d학년 %d학기' % (last // 2 + 1, last % 2 + 1)
-    planned = ', '.join('%d학년 %d학기 %s학점' % (i // 2 + 1, i % 2 + 1, number_text(credits)) for i, credits in enumerate(plan) if credits)
+    planned = ', '.join(
+        '%d학년 %d학기 %s학점' % (i // 2 + 1, i % 2 + 1, number_text(credits))
+        for i, credits in enumerate(plan)
+        if credits
+    )
     asks_until = r'배분\s*표.{0,20}교양.{0,12}(?:언제|몇\s*학년|어느\s*학기).{0,8}(?:끝|다|마)'
     if re.search(asks_until, q):
         return answer_with(
-            user, '학점배분표에서 교양을 다 듣는 때(16쪽)', '%s까지 — %s, 합 %s학점' % (until, planned, number_text(sum(plan))), '배분표대로면 교양을 언제까지 다 듣는지 묻는다'
+            user,
+            '학점배분표에서 교양을 다 듣는 때(16쪽)',
+            '%s까지 — %s, 합 %s학점' % (until, planned, number_text(sum(plan))),
+            '배분표대로면 교양을 언제까지 다 듣는지 묻는다',
         )
     if len(said) < 2 or not re.search(asks_until, said[-2]) or not re.search(r'늦|빠르|빨리|느리', q):
         return user
     entry = (judged[0].get('범위') or {}).get('입학연도')
     taken = {}
     for c in judged[1]:
-        if '교양' in str(c.get('이수구분')) and letter_grade(c) and letter_grade(c) not in FAILED_GRADES and str(c.get('학기')) in ('1', '2'):
+        if (
+            '교양' in str(c.get('이수구분'))
+            and letter_grade(c)
+            and letter_grade(c) not in FAILED_GRADES
+            and str(c.get('학기')) in ('1', '2')
+        ):
             key = (int(c['년도']), int(c['학기']))
             taken[key] = taken.get(key, 0) + float(c.get('학점') or 0)
-    regular = sorted({(int(c['년도']), int(c['학기'])) for c in judged[1] if str(c.get('학기')) in ('1', '2') and c.get('년도')})
+    regular = sorted(
+        {(int(c['년도']), int(c['학기'])) for c in judged[1] if str(c.get('학기')) in ('1', '2') and c.get('년도')}
+    )
     if not taken or not entry:
         return user
     final = max(k for k, credits in taken.items() if credits)
@@ -671,21 +776,24 @@ def ai_done(kg, user, sel, said, judged):
     """'인공지능입문 들은 걸로 기초교양 AI 칸 채운 거 맞지?' — 이공계열 표시가 붙은 입문 과목을 이수했으면, 보통 이공계열로 보아 채운 것으로 답한다."""
     q = said[-1]
     row = requirement_rows(judged[0]).get('AI융합기초') if is_judged(judged) else None
-    mine = next((c for c in judged[1] if '자연공학계열을위한인공지능입문' == str(c.get('과목명'))), None) if row else None
+    mine = (
+        next((c for c in judged[1] if '자연공학계열을위한인공지능입문' == str(c.get('과목명'))), None) if row else None
+    )
     if (
         not mine
         or str(mine['과목명']) not in passed_names(judged)
         or str(row.get('결과')).startswith('부족')
         or not re.search(r'AI|에이아이|인공지능|인지입', q, re.I)
         or not re.search(r'채[우운웠워]|된\s*(?:거|건)|됐|인정|끝|충족|맞', q)
-        or re.search(r'균형|디지털|다른|또|더|하면|들으면|인문|사회', q)
+        or re.search(r'균형|디지털|다른|또|더|하면|들으면|인문|사회|고르|추천|가고|전공', q)
     ):
         return user
     sel['보통 이렇게 봄'] = '계열'
     return answer_with(
         user,
         '자연공학계열을위한인공지능입문으로 AI융합기초를 채웠는지',
-        '채운 것으로 봄 — 이 과목은 AI융합기초 택1 과목 가운데 이공계열 표시가 붙은 과목이고(성적 %s), 컴퓨터공학과는 보통 이공계열로 봄' % letter_grade(mine),
+        '채운 것으로 봄 — 이 과목은 AI융합기초 택1 과목 가운데 이공계열 표시가 붙은 과목이고(성적 %s), 컴퓨터공학과는 보통 이공계열로 봄'
+        % letter_grade(mine),
         '이수한 인공지능 입문 과목으로 기초교양의 AI융합기초를 채운 것이 맞는지 묻는다',
     )
 

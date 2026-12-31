@@ -6,7 +6,7 @@
 
 import re
 
-from . import judging, own_answer_values, previous_questions, requirement_values
+from . import judging, own_answer_values, previous_questions, requirement_values, situation
 from .course_record_text import grade_of, passed
 from .own_answer_values import THREE_PARTS, TOTAL_IF, WHOLE
 from .own_question import fixed_spelling
@@ -141,7 +141,7 @@ def _asks_left(turn):
     )
 
 
-def _fill_values(turn, scope, left):
+def _fill_values(turn, scope, left, conversation_id=None):
     """값표, 물은 항목의 값, 바로 답하는 값을 채운다. → 본인 기록만 묻는 질문으로 바꿔야 하는가"""
     from . import compact_table, course_lists, crossed_conditions, question_focus
 
@@ -153,6 +153,9 @@ def _fill_values(turn, scope, left):
     turn.table = requirement_values.table(kg, turn.state, result, courses, detail=True, fill=True, names=scope == OWN)
     if turn.judged:
         crossed_conditions.carried(kg, sel, turn.question, turn.recent_talk, courses)
+        last_answer = (turn.said_by('assistant') or [''])[-1]
+        turn_number = len(turn.said_by('user')) + 1
+        situation.follow(kg, sel, turn.question, courses, conversation_id, turn_number, last_answer)
     mentions = [str(m.get('언급') or '') for m in sel.get('mentions') or [] if isinstance(m, dict)]
     everything = [str(m.get('content') or '') for m in turn.conversation or []] + [turn.question]
     turn.asked = question_focus.focus(
@@ -168,8 +171,20 @@ def _fill_values(turn, scope, left):
     )
     turn.asked = course_lists.add(kg, sel, turn.user, result, courses, turn.asked)
     only_own = own_answer_values.fill(turn)
+    _say_situation(turn)
     turn.table = compact_table.short(turn.table)
     return only_own
+
+
+def _say_situation(turn):
+    """앞에서 가정한 과목을 이어 셈했는데 풀이에는 그 과목이 없으면 적는다('(딥러닝까지 들으면?) 하나 더 얹어서 두 개면?').
+    적지 않으면 작성 모델이 풀이만 보고 앞의 과목을 빼고 다시 더한다."""
+    now, before = situation.of(turn.sel), situation.before_this(turn.sel)
+    if not now or not before or not isinstance(turn.asked, dict) or '가정한 결과' not in turn.asked:
+        return
+    left_out = [n for n in now.adding if n in before.adding and n not in turn.reading]
+    if turn.reading and left_out:
+        turn.read_as('%s (앞에서 말한 %s도 들었다고 보고 함께 셈한 결과를 묻는다)' % (turn.reading.rstrip('. '), ', '.join(left_out)))
 
 
 # 본인 기록을 물은 질문: 지침과 칸 다듬기
@@ -385,7 +400,7 @@ def _put_asked(turn, out):
 def _own_input(turn, as_written, scope, topic, route, said, conversation_id):
     """본인 기록을 물은 질문의 (작성 입력, 경로)."""
     sel, left = turn.sel, _asks_left(turn)
-    if _fill_values(turn, scope, left):
+    if _fill_values(turn, scope, left, conversation_id):
         scope = OWN
     all_left = '졸업까지 전체' in sel  # question_focus.focus가 적는다
     sel['grad_table_bytes'] = len(str(turn.table).encode('utf-8'))

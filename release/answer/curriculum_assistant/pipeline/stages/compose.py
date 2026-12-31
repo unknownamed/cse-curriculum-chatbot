@@ -10,7 +10,7 @@ from ..added_documents import companion_documents
 from ..answering import grouped_layout, values_first, writer
 from ..graduation import course_lists, transcript_context
 from ..knowledge import evidence_expander, source_limits
-from ..rules import area_rules, cohort_rules, course_rules, credit_rules, order, table_rules
+from ..rules import area_rules, cohort_rules, course_rules, credit_rules, order, pace_rules, table_rules
 from ..understanding import credit_observations, empty_selection, said_courses
 from . import gather
 
@@ -180,11 +180,15 @@ def _add_transcript(service, turn):
             turn.catalog = None
 
 
+def _last_answer(turn):
+    return next((str(m.get('content') or '') for m in reversed(turn.messages) if m.get('role') == 'assistant'), '')
+
+
 def _add_said_courses(kg, turn):
     """성적표 없이(또는 성적표에 더해) 말로 들었다고 한 과목의 계산. 묶음 꼴로 보여도 되면 True."""
     sel, before = turn.selection, turn.note
     if not turn.has_transcript:
-        note = said_courses.attach(kg, before, sel, turn.said, turn.asked_as_current)
+        note = said_courses.attach(kg, before, sel, turn.said, turn.asked_as_current, _last_answer(turn), turn.conversation_id)
     elif turn.grad:
         note = said_courses.attach_more(
             kg, before, sel, turn.said, turn.student_state, transcript_context.judged, turn.asked_as_current
@@ -226,9 +230,11 @@ def _by_question_type(kg, turn, sel, said, nothing_asked):
     if grad or not turn.has_transcript:
         note = order.write_linked(kg, note, sel, said, grad)
         note = order.write_plans(kg, note, sel, said, grad)
+    order.fill_kind_by_reading(sel, said)
     note = order.write_fillings(kg, note, sel, said, grad)
     note = order.write_short(kg, note, sel, said, grad)
-    return order.write_pointed(kg, note, sel, said, grad)
+    note = order.write_pointed(kg, note, sel, said, grad)
+    return order.write_by_reading(kg, note, sel, said, grad)
 
 
 def _fit(service, turn):
@@ -242,7 +248,7 @@ class Request:
     def __init__(self, service, turn):
         kg, sel, note = service.kg, turn.selection, turn.note
         own_table = transcript_context.TABLE_KEY in note
-        self.values_first = bool(not turn.catalog and own_table and turn.about_me)
+        self.values_first = bool(not turn.catalog and (own_table and turn.about_me or sel.get(pace_rules.BY_TABLE)))
         self.own_list = course_lists.own_list(note) if self.values_first else None
         if self.values_first:
             short = course_lists.brief(note, sel) or grouped_layout.on(note)

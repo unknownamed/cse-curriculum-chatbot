@@ -12,6 +12,7 @@ import unicodedata
 from typing import NamedTuple
 
 from . import judging
+from .situation import PASSING
 
 # 고르기가 '물은 것'에 쓰는 연산과, 판정의 요건 이름 밖에서 더 고를 수 있는 항목
 OPS = (
@@ -511,6 +512,42 @@ class _Supposition:
             self.drop_course(mention)
         for x in supposed.get('학점') or []:
             self.add_credits(x.get('항목'), x.get('학점'))
+        for one in supposed.get('이름 없는 과목') or []:
+            self.add_unnamed(one)
+        for one in supposed.get('이름 없이 뺄 과목') or []:
+            self.drop_unnamed(one)
+        if supposed.get(PASSING):
+            self.removes_taking = True
+            self.say(
+                (
+                    '지금 듣는 과목을 모두 통과한다고 보고 견줌'
+                    if not drops
+                    else '나머지 지금 듣는 과목은 모두 통과한다고 보고 견줌'
+                ),
+                항목=PASSING,
+            )
+
+    def add_unnamed(self, one):
+        """'다른 과 전공 3학점짜리 하나': 그 이수구분의 학점으로 더한다."""
+        self.credits += [(one.kind, one.credits, one.credits)] * one.count
+        self.say(
+            '%s학점씩 %d과목을 더 들었다고 보고 다시 판정%s'
+            % (judging._num(one.credits), one.count, '(학점을 말하지 않아 3학점 과목으로 봄)' if one.guessed else ''),
+            **{'과목 언급': one.label}
+        )
+
+    def drop_unnamed(self, one):
+        """'자유선택에서 하나 빠지면': 이수한 그 구분의 과목이 모두 같은 학점일 때만, 어느 것이든 하나를 뺀다."""
+        rows = [c for c in self.courses if self.passed(c) and judging._cat(c.get('이수구분'))[1] == one.kind]
+        if len({c.get('학점') for c in rows}) != 1 or one.count >= len(rows):
+            self.cannot(one.label, '과목마다 학점이 달라 어느 과목인지 모르면 계산하지 않음')
+            return
+        self.removed |= {id(c) for c in rows[-one.count :]}
+        self.say(
+            '이수한 %d과목이 모두 %s학점이라, 어느 것이든 %d과목이 없다고 보고 다시 판정'
+            % (len(rows), judging._num(rows[0].get('학점')), one.count),
+            **{'과목 언급': one.label}
+        )
 
     def add_course(self, mention):
         """'캡스톤 들으면': 성적표에 있으면 그 줄을, 없으면 편성표의 과목이나 교양 영역을 이수한 것으로 더한다."""

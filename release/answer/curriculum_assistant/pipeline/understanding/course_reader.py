@@ -74,6 +74,7 @@ def _add_abbreviations(kg, names):
         real = {name for code, name in hits if code in kg.courses and kg.courses[code]['name'] == name}
         if len(real) == 1 and len(form) >= 2 and form.lower() not in names:
             names[form.lower()] = real
+            names.setdefault(form.lower().replace('ⅰ', '1').replace('ⅱ', '2'), real)  # '대영1'
 
 
 def _add_single_course_areas(kg, names):
@@ -115,7 +116,13 @@ def names_in(kg, text):
             continue
         else:
             word = re.match(r'[가-힣A-Za-z0-9Ⅰ-Ⅹ]+', text[at:]).group(0)
-            name = _shortened(kg, by_name, word) or _name_ending(by_name, word)
+            name = (
+                _shortened(kg, by_name, word)
+                or _name_ending(by_name, word)
+                or _name_start(by_name, word)
+                or _basic_initials(kg, word)
+                or (_major_first_letters(by_name, word) if out else None)
+            )
             if not name:
                 return None
             at += len(word)
@@ -160,6 +167,31 @@ def _name_ending(by_name, word):
     if len(stem) < 3 or sum(stem in _flat(n) for n in by_name) != 1:
         return None
     return next((n for n in by_name if _flat(n).endswith(stem) and _flat(n) != stem), None)
+
+
+def _name_start(by_name, word):
+    """'인공지능시대의파이썬' — 이름의 앞부분(여섯 글자 이상)으로 한 과목뿐인 말의 과목명. 아니면 None."""
+    stem = _LAST_JOIN.sub('', word)
+    found = [n for n in by_name if len(stem) >= 6 and _flat(n).startswith(stem)]
+    return found[0] if len(found) == 1 else None
+
+
+def _basic_initials(kg, word):
+    """'대생설' — 세 글자가 차례로 나오는 과목이 교육과정 전체에서 기초교양 하나뿐일 때의 과목명. '인지입'처럼 두 과목에 맞으면 None."""
+    stem = _LAST_JOIN.sub('', word)
+    if not re.fullmatch(r'[가-힣]{3}', stem):
+        return None
+    in_order = re.compile('.*'.join(stem))
+    found = [n for n in kg.courses.values() if in_order.search(_flat(n['name']))]
+    if len(found) != 1 or kind(found[0]) != '기초교양' or not found[0]['name'].startswith(stem[0]):
+        return None
+    return found[0]['name']
+
+
+def _major_first_letters(by_name, word):
+    """'컴구 알고 자구'의 '알고' — 다른 과목과 나란히 말한 두 글자가 한 전공 과목의 첫 두 글자일 때만 그 과목명."""
+    found = [n for n in by_name if len(word) == 2 and _flat(n).startswith(word)]
+    return found[0] if len(found) == 1 and str(kind(by_name[found[0]])).startswith('전공') else None
 
 
 def mentions_course(kg, text):

@@ -134,7 +134,12 @@ def _follows_own_rule(turns):
         and bool(_OWN_BACK.search(turns[-2]))
         and not _ASK26.search(turns[-2])
         and bool(re.search(r'몇\s*학점|얼마|들어야|채워야', turns[-2]))
-        and bool(re.fullmatch(r'\s*(?:그럼\s*|그러면\s*|근데\s*)?(?:전공\s*선택|전선|전공\s*필수|전필|교양)\s*(?:은|는)?\s*(?:요)?\s*[?？~.]*\s*', turns[-1]))
+        and bool(
+            re.fullmatch(
+                r'\s*(?:그럼\s*|그러면\s*|근데\s*)?(?:전공\s*선택|전선|전공\s*필수|전필|교양)\s*(?:은|는)?\s*(?:요)?\s*[?？~.]*\s*',
+                turns[-1],
+            )
+        )
     )
 
 
@@ -250,6 +255,9 @@ def notice(kg, note, own, transcript=False):
             "%s — 학생(%s학번)은 앞에서 %s 교육과정 기준으로 계산해 달라고 했고, 이번 말도 그 셈에 이어진다. 앞에서 말한 학점·과목과 이번에 말한 것을 모두 넣어 %s 기준으로 셈한 값으로 이번 말에 답한다"
             % (question.strip(), own, year, year)
         )
+        first = (note.get('계산') or [{}])[0]
+        if str(first.get('계산')) == '졸업까지 남은 학점':  # '아 다시 보니까 전공 70 아니고 73이에요'
+            reading += '. "계산"의 답(남은 학점과 구분마다 모자란 학점)을 첫 문장의 결론으로 쓴다'
     return dict(
         note,
         **{

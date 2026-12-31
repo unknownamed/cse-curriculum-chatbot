@@ -82,6 +82,7 @@ OBLIGATION = re.compile(
 ONLY_THOSE = re.compile(r'(?:만|에\s*한(?:해|하여|해서))\s*$')  # '요건을 모두 충족한 학생만 졸업할 수 있습니다' = 규정
 TAUTOLOGY = re.compile(
     r'(?:요건|조건|기준)\S{0,14}\s*(?:모두\s*|전부\s*|다\s*)?(?:충족|만족|채우|갖추|해결)\S{0,4}(?:면|야)\s*$'
+    r'|요건인\s[^,.]{0,24}\s(?:모두|전부)\s*(?:충족|만족|채우|갖추)\S{0,4}(?:면|야)\s*$'
 )  # '요건을 모두 충족하면 졸업할 수 있습니다' = 규정
 QUOTED = re.compile(
     r'["“‘\'][^"”’\']{1,60}["”’\']\s*(?=이?라(?:고|는)|하[고셨]|에\s*대해|고\s*(?:물|질문|말))'
@@ -999,11 +1000,18 @@ _ALREADY = re.compile(
 def _credits_after_more(user):
     """더 들은 뒤를 셈한 값에서 기준을 채운 졸업학점('졸업학점은 131학점(기준 130학점 이상)') — 그 값을 옮긴 답을 지금 값과 견주지 않게 한다."""
     text = str((user or {}).get('계산') or '')
-    return (
+    met = (
         {'졸업학점'}
         if any(float(a) >= float(b) for a, b in re.findall(r'졸업학점(?:은|이)?\s*([\d.]+)학점\(기준\s*([\d.]+)', text))
         else set()
     )
+    for row in (user or {}).get(
+        '계산'
+    ) or []:  # '말씀하신 것까지 모두 넣은 전공 학점': '78학점(기준 78학점 이상, 충족)'
+        kind = re.search(r'넣은 (\S+ 학점)$', str(row.get('계산'))) if isinstance(row, dict) else None
+        if kind and re.match(r'[\d.]+학점\(기준[^)]*충족\)', str(row.get('답'))):
+            met.add(kind[1])
+    return met
 
 
 def _asks_after_more(question, user):

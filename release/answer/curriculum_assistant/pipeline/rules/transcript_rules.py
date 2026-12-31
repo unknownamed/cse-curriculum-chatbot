@@ -999,11 +999,15 @@ def fill(kg, user, sel, said, judged):
         return user
     need = {k: float(v) for k, v in student_conditions.need_of(kg).items() if v is not None}
     cap = float(kg.nodes[kg.by_role('credit_cap')]['attrs']['value'])
+    supposed = None
     if judged:
         if not is_judged(judged):
             return user
         passing = _supposes_passing(said)
         result = judge_again(kg, judged, passing=True) if passing else judged[0]
+        supposed = _supposed_before(kg, sel, judged)
+        if supposed:
+            result, passing = supposed
         if not _short_by(result, '졸업 잔여학점'):
             return _fill_when_full(kg, user, sel, (result, judged[1]), kind)
         gap = _gap_on_record(result, passing)
@@ -1017,6 +1021,8 @@ def fill(kg, user, sel, said, judged):
         text = _fill_with_major(need, gap)
     else:
         text = _fill_with_liberal(need, cap, gap)
+    if supposed:  # 가정한 것은 '계산' 칸에 이미 적었다
+        text = text.replace(supposed[1], '')
     sel['넘긴 학점으로 셈'] = True
     other = list(gap.other)
     apart = [x for x in other if _in_other_group(x, kind)]
@@ -1039,6 +1045,19 @@ def fill(kg, user, sel, said, judged):
     )
 
 
+def _supposed_before(kg, sel, judged):
+    """앞 질문들에서 가정한 과목을 넣은 (판정, 무엇을 가정했는지). 가정한 것이 없으면 None."""
+    from ..graduation import situation
+    from . import carried_rules
+
+    before = situation.before_this(sel)
+    if not before or before.less or before.areas:
+        return None
+    state = carried_rules.from_situation(kg, before)
+    result = carried_rules.judged_then(kg, judged, state)
+    return (result, '앞에서 말한 대로 %s까지 들으면 ' % state.text()) if is_judged((result, judged[1])) else None
+
+
 def _fill_when_full(kg, user, sel, judged, kind):
     """졸업 잔여학점이 이미 찬 학생의 답."""
     row = credit_rules.fill_with(kg, judged, kind)
@@ -1055,11 +1074,11 @@ def _fill_when_full(kg, user, sel, judged, kind):
 
 
 def _gap_on_record(result, passing):
-    """성적표의 판정에서 읽은 모자란 학점."""
+    """성적표의 판정에서 읽은 모자란 학점. passing은 지금 듣는 과목을 통과한다고 보았는지, 또는 무엇을 가정했는지의 글."""
     left = _short_by(result, '졸업 잔여학점')
     return _Gap(
         what='%s모자란 졸업 잔여학점 %s학점'
-        % ('지금 듣는 과목을 모두 통과하면 ' if passing else '', number_text(left)),
+        % (passing if isinstance(passing, str) else '지금 듣는 과목을 모두 통과하면 ' if passing else '', number_text(left)),
         left=left,
         liberal=float(result['학점 합계']['교양 이수']),
         major=float(result['학점 합계']['전공']),
@@ -1261,7 +1280,9 @@ def graded(kg, user, sel, said, judged):
     return answer_with(user, '%s의 성적이 학점으로 인정되는지' % name, text)
 
 
-_NOT_HAD = re.compile(r'(?:안|못)\s*(?:들|듣|이수|딴)|(?:이수|수강)하지\s*(?:않|못)|듣지\s*(?:않|못)|미이수')
+_NOT_HAD = re.compile(
+    r'(?:안|못)\s*(?:들|듣|이수|딴)|(?:이수|수강)하지\s*(?:않|못)|듣지\s*(?:않|못)|미이수|(?:들은|이수한)\s*(?:거|건|것|게|과목)\S{0,2}\s*(?:빼|말고|제외)'
+)
 
 
 def level(text):
@@ -1460,6 +1481,18 @@ def general_status(kg, user, sel, said, judged):
     ):
         return user
     kind = kinds[0]
+    if re.search(
+        kind + r'(?:부터|만)\s*(?:\S+\s+)?(?:달[렸려]|들었|했|몰아)', q
+    ):  # '전공부터 달렸는데 지금 상황 좀 봐줘'
+        read = '%s — 전공·교양·졸업 잔여학점을 모두 넣어 졸업 요건 전체의 지금 상황을 묻는다. 전공 학점과 교양 학점이 각각 몇 학점이고 얼마나 모자란지를 먼저 쓴다'
+        sums = judged[0]['학점 합계']
+        row = {
+            '계산': '졸업 요건 전체의 지금 상황',
+            '답': '전공 %s, 교양 %s, 전체 인정 학점 %s학점'
+            % (_credits_text(judged[0], '전공'), _credits_text(judged[0], '교양'), number_text(sums['인정 학점'])),
+            '모자란 요건': ', '.join(lacking(judged[0])) or '없음',
+        }
+        return add_row(user, row, read % q.strip())
     sums, requirement = judged[0]['학점 합계'], requirement_rows(judged[0]).get(kind + ' 학점') or {}
     if kind == '교양':
         got = sums['교양 이수']
@@ -2740,12 +2773,35 @@ def _supposed_courses(kg, sel):
     return [c for c in kg.courses.values() if c['name'] in names]
 
 
+_NOT_SHOWN = re.compile(r'성적표\S{0,2}\s*(?:안|없|빠[졌져]|누락)|(?:안|않)\s*(?:떠|뜨|나와|나오|보이|올라)')
+
+
+def _area_with_and_without(claimed, then, now):
+    """말한 과목이 드는 요건마다 넣은 값과 성적표만의 값."""
+    rows, before = requirement_rows(then), requirement_rows(now)
+    kinds = dict.fromkeys(course_rules.kind_of(c) for c in claimed)
+    names = [r for k in kinds for r in ('%s 영역' % k, '%s 학점' % k, '%s 과목' % k) if r in rows]
+    if not names:
+        return None
+    text = lambda row: '%s(%s)' % (row.get('학생'), _met_or_short(row) + _missing(row))
+    return '%s을 넣으면 %s. 성적표에 있는 것만으로는 %s' % (
+        ', '.join(c['name'] for c in claimed),
+        ', '.join('%s %s' % (r, text(rows[r])) for r in names),
+        ', '.join('%s %s' % (r, text(before[r])) for r in names),
+    )
+
+
+def _missing(row):
+    gone = row.get('빠진 영역') or row.get('빠진 과목') or []
+    return ', 빠진 것 %s' % '·'.join(gone) if gone else ''
+
+
 def claim(kg, user, sel, said, judged):
     """'(데통은 왜 없지 작년에 들었는데 >) 그거까지 치면 전필 어케됨'·'통계학도 들었거든 성적표엔 안뜨는데 그거 넣으면 교양 몇학점임' — 들었다고 말한 과목까지 넣은 값과 성적표만의 값을 둘 다 답에 넣는다."""
     q = said[-1]
     if (
         not is_judged(judged)
-        or not _ASKS_VALUE.search(q)
+        or not (_ASKS_VALUE.search(q) or _NOT_SHOWN.search(q))
         or _DROP.search(q)
         or re.search(r'성적표\s*(?:기준)?(?:으로|대로)만|자유\s*선택|왜', q)
         or re.search(r'학기|학년', re.split(_SAYS_TOOK, q)[-1])
@@ -2758,7 +2814,7 @@ def claim(kg, user, sel, said, judged):
     asks_all = re.search(r'전체|졸업|전부|남는\s*(?:거|건|것)|뭐\s*(?:가\s*)?남', q)
     named_here = {c['name'] for c in course_rules.courses_named_or_short(kg, q)}
     if (
-        not (kind or asks_all)
+        not (kind or asks_all or _NOT_SHOWN.search(q))
         or named_here - {c['name'] for c in claimed}
         or not (
             re.search(r'그거|그것|치면|넣으면|더하면|포함|까지|합치|쳐|치고', q)
@@ -2772,7 +2828,13 @@ def claim(kg, user, sel, said, judged):
     if not was_judged(then):
         return user
     names = ', '.join(c['name'] for c in claimed)
-    if kind and not asks_all:
+    if (
+        not (kind or asks_all) or kind == '균형교양' and '영역' in q
+    ):  # '들었는데요? 성적표에 안 뜨나 봐요' — 그 과목이 드는 영역
+        text = _area_with_and_without(claimed, then, judged[0])
+        if not text:
+            return user
+    elif kind and not asks_all:
         if kind != '전공필수' and not requirement_rows(judged[0]).get(kind + ' 학점'):
             return user
         with_claimed, on_record = (
@@ -2907,6 +2969,38 @@ def _free_sub_on_record(user, judged):
         '안 됨 — 전공필수는 지정된 과목을, 교양 영역은 그 영역의 과목을 이수해야 채워지고, 자유선택 학점을 아무리 많이 들어도 대신할 수 없음',
         '남은 필수 과목과 교양 영역을 자유선택 학점으로 대신할 수 있는지 묻는다',
         자유선택_학점이_들어가는_곳='졸업학점(졸업 잔여학점)',
+    )
+
+
+def the_one_i_took(kg, user, sel, said, judged):
+    """'표준현장실습 여름에 한 거 몇 학점으로 들어갔어? 전필이야 전선이야?' — 이름이 비슷한 과목 여럿 가운데 성적표에 있는 것 하나로 답한다."""
+    q = str(said[-1])
+    if (
+        not judged
+        or not about_own_record(sel)
+        and not re.search(r'(?:내가|제가|나|저)\s', q)
+        and not re.search(r'(?:한|들은|했던|들었던)\s*(?:거|건|것|게)', q)
+        or not re.search(r'(?:한|들은|했던|들었던)\s*(?:거|건|것|게)', q)
+        or not re.search(r'몇\s*학점|전필|전선|이수구분|무슨\s*(?:구분|과목)', q)
+        or course_rules.courses_named_or_short(kg, q)
+    ):
+        return user
+    said_flat = flat(q)
+    family = {re.sub(r'\d+$', '', n) for n in course_rules.by_name(kg) if re.search(r'\d$', n)}
+    stems = [s for s in family if len(s) >= 4 and s in said_flat]
+    if not stems:
+        return user
+    stem = max(stems, key=len)
+    mine = [c for c in judged[1] if re.fullmatch(re.escape(stem) + r'\d', str(c.get('과목명')))]
+    if len({c['과목명'] for c in mine}) != 1 or str(mine[-1]['과목명']) not in course_rules.by_name(kg):
+        return user
+    course = course_rules.by_name(kg)[str(mine[-1]['과목명'])]
+    return answer_with(
+        user,
+        '성적표에 있는 %s' % course['name'],
+        '%s — %s학점, %s(%s)'
+        % (course['name'], number_text(mine[-1].get('학점')), course_rules.kind_of(course), _time_text(mine[-1])),
+        '이미 들은 %s의 학점과 이수구분을 묻는다' % course['name'],
     )
 
 

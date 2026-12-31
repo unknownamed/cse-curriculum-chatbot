@@ -657,3 +657,16 @@ def topic(said):
     if len(said) > 1:
         return '"%s" — 바로 앞 질문 "%s"' % (question, str(said[-2]).strip())
     return '"%s"' % question
+
+
+def gave_up(kg, user, sel, said, judged):
+    """'복전 포기하면 지금까지 들은 경영 과목은 날아가나요?' — 이미 이수한 과목은 자유선택으로 인정된다는 답을 넣는다."""
+    if not sel.get('중도 포기'):
+        return user
+    return answer_with(
+        user,
+        '부전공·제2전공·교직을 중간에 포기했을 때 이미 이수한 과목',
+        '없어지지 않음 — 이미 이수한 교직과목·부전공과목·제2전공과목은 자유선택과목으로 인정됨(학사담당자 확인)',
+        '다른 전공유형을 중간에 그만두면 이미 들은 그 과목들이 어떻게 되는지 묻는다',
+        덧붙일_말='자유선택과목의 학점은 졸업 잔여학점을 채움',
+    )

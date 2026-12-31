@@ -610,6 +610,26 @@ def printed_total(kg, user, sel, said, judged):
     )
 
 
+def mark_meaning(kg, user, sel, said, judged):
+    """'컴공만 하는 애들한테 그 과목 옆에 붙은 ※ 표시는 무슨 의미예요?' — 단일전공 학생에게는 별도 의미가 없다고 답한다."""
+    q = said[-1]
+    if (
+        not re.search(r'※|당구장', q)
+        or not re.search(r'무슨|뭔|뭐|뜻|의미|왜', q)
+        or not re.search(r'단일|컴공만|저희|우리|저한테|나한테|저는|나는', q)
+        or re.search(r'과목\s*(?:이|은|는)?\s*(?:뭐|무엇|어떤|몇)|들어야', q)
+        or any('※' in str(x.get('항목')) for x in user.get('근거') or [] if isinstance(x, dict))  # 근거로 답할 수 있다
+    ):
+        return user
+    return answer_with(
+        user,
+        '※ 표시가 단일전공 학생에게 뜻하는 것',
+        '단일전공 학생에게는 별도 의미가 없음(학사담당자 확인)',
+        '※ 표시가 단일전공 학생에게 무슨 뜻인지 묻는다',
+        덧붙일_말='단일전공 학생에게 필수인 과목인지는 ※가 아니라 이수구분(전공필수·전공선택)으로 정해짐',
+    )
+
+
 def mark(kg, user, sel, said, judged):
     """'(※ 표시를 물은 뒤) 컴구랑 운체에도 그거 있던데 선택이야?' — 필수인지는 ※가 아니라 이수구분으로 정해진다고 답한다."""
     q = said[-1]

@@ -295,7 +295,7 @@ def rest_two(kg, user, sel, said, judged):
             따로_채워야_하는_것='전공필수 9과목과 기초교양·균형교양 영역별 과목은 이 학점과 별도로 이수해야 함',
         )
     if asks_left and not asks_what and all(x in numbers for x in both):
-        guessed = [x for x in numbers if x not in both]
+        guessed = [x for x in numbers if x not in (*both, spoken.total, 0)]
         verdict = '네, 맞음 — ' if guessed == [left] else '아니요 — ' if guessed else ''
         total = number_text(spoken.total)
         sel['넘긴 학점으로 셈'] = True

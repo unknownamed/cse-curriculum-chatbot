@@ -8,7 +8,7 @@ import re
 from . import judging, requirement_values
 from .open_requirements import open_requirements
 
-CHANGES = ('더할 과목', '뺄 과목', '학점')
+CHANGES = ('더할 과목', '뺄 과목', '학점', '이름 없는 과목', '이름 없이 뺄 과목')
 
 # 학점 앞에 적힌 말 → 요건 이름
 _PART_WORDS = (

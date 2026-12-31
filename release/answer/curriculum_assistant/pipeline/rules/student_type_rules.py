@@ -121,11 +121,13 @@ def need_no_type(kg, sel, utterance):
 
 def not_that_type(kg, sel, utterance):
     """'복수전공 아니면 전공 몇 학점 들어야 돼?' — 전공유형을 '아니면·말고·안 하면'으로만 말했으면 단일전공 학생의 질문이므로, 범위 밖 안내 대신 질문이 이름을 말한 요건을 고른다."""
-    q = str(utterance or '')
+    q, reading = str(utterance or ''), str(sel.get('question_resolved') or '')
     if (
         sel.get('route') != 'OUT_OF_SCOPE'
-        or sel.get('질문 대상') in ('본인 기록', '둘 다', '다른 사람')
-        or not re.search(r'몇|얼마|최소', q)
+        or sel.get('질문 대상') in ('본인 기록', '둘 다')
+        or sel.get('질문 대상') == '다른 사람'
+        and not re.search(r'단일\s*전공', str(sel.get('question_resolved') or ''))
+        or not re.search(r'몇|얼마|최소', q + reading)
         or re.search(
             r'원\s*전공|주\s*전공|본\s*전공|제\s*1\s*전공|다른\s*(?:학)?과|타\s*과|타\s*학과|(?:컴공|컴퓨터공학과?)(?:을|를|으로)?\s*(?:복수|복전|부전|연계|융합)|인정|옮겨|넘어가|바뀌|전환|※',
             q,
@@ -142,6 +144,11 @@ def not_that_type(kg, sel, utterance):
     ):
         return
     requirements = requirement_rules.said_requirements(kg, re.sub(type_words(kg), ' ', q))
+    if not requirements and not re.search(
+        r'몇|얼마|최소', q
+    ):  # '그럼 부전공 안 하는 후배면요?' — 무엇을 묻는지는 풀이에 있다
+        requirements = requirement_rules.said_requirements(kg, re.sub(r'단일\s*전공|' + type_words(kg), ' ', reading))
+        q = reading
     if not requirements:
         return
     sel['다른 전공유형이 아니라고 말함'] = {'원래 처리': sel['route'], '원래 풀이': sel.get('question_resolved')}
@@ -530,6 +537,10 @@ def transfer_major(kg, user, sel, said, judged):
             r'^(?:그럼|그러면|근데)?(?:편입생(?:은|도|이)?)?(?:전선|전공선택|전필|전공필수|전공)(?:은|는|도)?(?:요|들어야\S{0,6}|다들어야\S{0,8}|몇학점\S{0,8}|그대로\S{0,6})?$',
             asked,
         )
+        or re.match(
+            r'^(?:그럼|그러면|근데)?(?:전선|전공선택|전필|전공필수|전공)(?:은|는|도)?(?:요)?[?]?(?:편입생\S{0,2})?(?:좀|조금)?(?:빼주|면제|줄여주|덜들|안들어도)',
+            asked,
+        )
         or re.search(r'(?:뭐|무엇)\S{0,2}(?:필수|꼭|해야|들어야)|필수로\S{0,6}(?:뭐|하면|들)', asked)
         and not re.search(r'교양|영어|과목이름|언제|몇학기', asked)
     ):
@@ -541,6 +552,27 @@ def transfer_major(kg, user, sel, said, judged):
         '편입생이 전공을 포함해 무엇을 이수해야 하는지 묻는다',
         다른_해에_편입하면='들어온 해의 그 학년 교육과정을 적용받는데, 그 학점은 자료에서 확인되지 않을 수 있음',
         자료에_없는_것='이전 학교에서 들은 학점을 얼마나 인정받는지',
+    )
+
+
+def restricted_i_took(kg, user, sel, said, judged):
+    """'학과별로 수강 제한 걸린 교양 목록에 있는 거 나 들은 적 있어?' — 2쪽 수강제한 표의 과목 가운데 이수한 것."""
+    q = str(said[-1])
+    if (
+        not judged
+        or not re.search(r'(?:수강\s*)?제한', q)
+        or not re.search(r'들은|들었|이수한|수강한', q)
+        or 'RU.RESTRICTION' not in kg.nodes
+    ):
+        return user
+    listed = {kg.name(c) for c in kg.targets('RU.RESTRICTION', '대상 과목')}
+    mine = [n for n in dict.fromkeys(str(c.get('과목명')) for c in judged[1]) if n in listed]
+    return answer_with(
+        user,
+        '학과별 수강제한 표(2쪽)에 있는 교양 가운데 성적표에 있는 과목',
+        '%s — %s' % ('있음' if mine else '없음', ', '.join(mine) or '표의 과목을 들은 기록이 없음'),
+        '수강제한이 걸린 교양 가운데 본인이 들은 것이 있는지 묻는다',
+        덧붙일_말='이 제한은 표에 적힌 학과 학생에게만 해당하고 컴퓨터공학과는 표에 없음',
     )
 
 

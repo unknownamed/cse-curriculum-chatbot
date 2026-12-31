@@ -205,6 +205,20 @@ def asked_requirement(kg, sel):
     return True
 
 
+def asked_standard(kg, sel):
+    """성적표를 넣은 대화의 '(컴공은 전공 몇 학점?) 교양도 그만큼 들어야 돼?' — 규정을 묻는 질문의 풀이가 학점 기준이 얼마인지 물을 때만 asked_requirement와 같이 채운다."""
+    text = str(sel.get('question_resolved') or '')
+    if (
+        sel.get('질문 대상') != '규정'
+        or re.search(r'\d\s*학번|부전공|복수|편입|전과', text)
+        or not re.search(
+            r'학점\s*(?:기준|요건)?(?:은|이|는)?\s*(?:얼마|몇)|몇\s*학점', str(sel.get('question_resolved') or '')
+        )
+    ):
+        return False
+    return asked_requirement(kg, sel)
+
+
 # ---------------- 질문 글에서 찾기 ----------------
 def rescue(kg, sel, utterance):
     """'자료에 없음'이나 되묻기로 정하면서 고른 것이 없으면, 질문 글에 나온 항목 이름·표의 칸 이름으로 찾는다('학과권장교과목 뭐들어야해?').

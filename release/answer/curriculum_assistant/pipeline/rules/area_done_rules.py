@@ -95,6 +95,8 @@ def each_area(kg, note, sel):
         else:
             compared = '기준 %s 이상을 채움' % _with_unit(least)
         row['답'] = '%s — %s' % (row['학점 합'], compared)
+        if total < least:  # 결론이 뒤에 있으면 '네'로 시작한 뒤 모자란다고 쓴다
+            row['답'] = '아니요, %s 모자람 — %s. %s' % (_with_unit(least - total), row['학점 합'], compared)
     return put_row(note, row)
 
 
