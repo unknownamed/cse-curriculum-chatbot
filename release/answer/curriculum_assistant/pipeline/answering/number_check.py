@@ -4,6 +4,7 @@ allow()가 문제 목록을 받아 맞는 수를 뺀 목록을 돌려주며, sta
   적은 식     답을 쓰기 전에 적은 줄('쓸 값과 계산')이나 답의 식. 항이 모두 아는 수(또는 앞 식의 결과)이고 셈이 맞을 때 그 결과
   답 안의 셈  답에 함께 적힌 근거 수 둘의 곱·몫·백분율(적은 자릿수로 반올림)과 과목 수·학기 수의 올림
   해 합계     답에 적힌 연도까지·부터의 '학기별' 학점 합
+  학기당      학생이 말한 학점을 말한 학기 수로 나눈 값
   그 밖       '절반'·'3분의 2', 빠진 과목 수, 말한 학점의 합과 졸업까지 남는 학점
 항이 근거에 없거나 셈이 틀리면 그대로 문제로 둔다."""
 
@@ -266,10 +267,27 @@ def _said_missing(v, answer):
     return False
 
 
+def _per_term(problems, answer, question, user):
+    """'전공 78학점을 여섯 학기 동안 고르게 들으면?' → '학기당 13학점': 학생이 말한 학점을 말한 학기 수로 나눈 값(올림·버림도)을 뺀 목록. 학점이 이번 질문에 없으면 질문 풀이에 적힌 것 가운데 다른 근거에도 있는 것만."""
+    q = str(question or '')
+    terms = {_count(x) for x in re.findall(r'(?<![\d.가-힣])(\d|' + _KOR_WORDS + r')\s*(?:개\s*)?학기', SKIP_YEAR.sub(' ', q))}
+    if not terms or not _has(problems) or not re.search(r'학기\s*당|학기\s*마다|한\s*학기|매\s*학기|씩', answer):
+        return problems
+    credits = {Decimal(n) for n in re.findall(r'(?<![\d.])(\d{2,3})\s*학점', q)}
+    if not credits:
+        rest = json.dumps({k: v for k, v in (user or {}).items() if k not in ('질문', '질문 풀이')}, ensure_ascii=False)
+        read = re.findall(r'(?<![\d.])(\d{2,3})\s*학점', str((user or {}).get('질문 풀이') or ''))
+        credits = {Decimal(n) for n in read if re.search(r'(?<![\d.])%s(?![\d.])' % n, rest)}
+    shares = [a / n for a in credits for n in terms if n > 1]
+    whole = {x for share in shares for x in (_up(share, Decimal(1)), share // 1)}
+    return _without(problems, lambda v: Decimal(v) in whole or any(_same(share, v) and '.' in v for share in shares))
+
+
 def allow(problems, answer, question, user, notes=None):
     """맞게 셈한 수를 뺀 문제 목록. notes: 답을 쓰기 전에 적은 줄."""
     problems = credit_rules.past_line(_counts(problems, answer, user), user)
     problems = _share(transcript_context.quotients(problems, question, user), answer, question, user)
+    problems = _per_term(problems, answer, question, user)
     if not _has(problems):
         return problems
     if notes and _by_term_plan(user):

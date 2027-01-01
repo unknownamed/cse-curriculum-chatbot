@@ -38,6 +38,7 @@ _INNER = (
     (re.compile(r'(?:제공된\s*)?그래프\s*조회\s*결과에\s*(?:따르면|의하면)'), '자료에 따르면'),
     (re.compile(r'(?:제공된\s*)?그래프\s*조회\s*결과(?=[\s,])'), '자료에서 찾은 결과'),
     (re.compile(r'\s*\(앞\s*\d+\s*행\)'), ''),
+    (re.compile(r'(?<=학기)가므로'), '이므로'),
     (
         re.compile(
             r'프로그램이\s*(?:확정|계산)한\s*(?:값|결과)(?:에\s*(?:따르면|의하면)|으로는|를?\s*보면|을\s*보면)?(?=[\s,])'
@@ -175,6 +176,9 @@ def after(answer, kg, user, sel, q):
     total = sel.get('이름으로 말한 과목의 합')
     if total and not re.search(r'(?<!\d)%s\s*학점' % total, answer):
         answer = answer.rstrip() + '\n\n질문에서 말씀하신 과목의 학점을 합치면 %s학점입니다.' % total
+    on_record = sel.get('성적표만 센 학점')  # 성적표에 없는 과목을 더한 답에는 성적표 값도 함께 알린다
+    if on_record and not re.search(r'(?<!\d)%s\s*학점' % on_record[1], answer):
+        answer = answer.rstrip() + '\n\n성적표에 있는 과목만 세면 %s %s학점입니다.' % on_record
     answer = no_field_name(no_paren_credit(answer, user))
     answer = english_note(credit_rules.ask_office(answer, user, sel), sel, user)
     return usual_note(answer, sel)
@@ -445,7 +449,8 @@ def _names_before_josa(kg):
 def _right_josa(m):
     """이름의 마지막 글자에 받침이 없으면 조사를 바꾼다."""
     last = ord(m[1][-1])
-    return m[1] + (m[2] if 0xAC00 <= last <= 0xD7A3 and (last - 0xAC00) % 28 else _PART[m[2]])
+    final = 0xAC00 <= last <= 0xD7A3 and (last - 0xAC00) % 28 or m[1][-1] in '013678ⅠⅢ'  # '현장실습1'은 '일'로 읽는다
+    return m[1] + (m[2] if final else _PART[m[2]])
 
 
 # 한쪽만 말하면 다 채운 것으로 읽혀서 함께 알려 주는 요건

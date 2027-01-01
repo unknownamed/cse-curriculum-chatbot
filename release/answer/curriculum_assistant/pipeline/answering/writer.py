@@ -351,7 +351,7 @@ def check(answer, question, user, known=''):
     found = (
         ('NUMBER_NOT_IN_EVIDENCE', _unknown_numbers(answer, question, user, allowed)),
         ('CODE_NOT_IN_EVIDENCE', sorted({c for c in _CODE.findall(answer) if c not in allowed})),
-        ('WORD_NOT_IN_EVIDENCE', _unknown_words(answer, allowed)),
+        ('WORD_NOT_IN_EVIDENCE', _unknown_words(answer, allowed, question)),
         ('SOURCE_CITATION_WRITTEN', _made_up_citations(answer, question, user, allowed)),
         ('SAID_NO_EVIDENCE_BUT_IN_INPUT', _wrongly_said_missing(answer, user)),
     )
@@ -418,10 +418,17 @@ def _combined(written, question, user, known):
     return made
 
 
-def _unknown_words(answer, allowed):
-    """근거·질문에 없는 영어 낱말: 'W는 중도포기(Withdrawal)'처럼 자료에 없는 약어 풀이를 지어낸 것."""
+def _unknown_words(answer, allowed, question):
+    """근거·질문에 없는 영어 낱말: 'W는 중도포기(Withdrawal)'처럼 자료에 없는 약어 풀이를 지어낸 것. 질문의 '아이엘츠'를 IELTS로 적은 것은 같은 시험의 이름이라 뺀다."""
+    from ..rules.shared import TESTS
+
     source = _plain(allowed)
-    return [w for w in dict.fromkeys(_WORD.findall(answer)) if _plain(w) not in source]
+    asked = [pattern for _name, pattern in TESTS if re.search(pattern, question, re.I)]
+    return [
+        w
+        for w in dict.fromkeys(_WORD.findall(answer))
+        if _plain(w) not in source and not any(re.fullmatch(p, w, re.I) for p in asked)
+    ]
 
 
 def _made_up_citations(answer, question, user, allowed):

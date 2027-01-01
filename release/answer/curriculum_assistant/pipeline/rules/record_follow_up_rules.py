@@ -127,6 +127,8 @@ def added_so_far(kg, user, sel, said, judged):
     record = requirement_rows(judged[0]).get(kind[1])
     if not then or not before or not record:
         return user
+    if missing and _credits(record) != _credits(then):
+        sel['성적표만 센 학점'] = (kind[0], _credits(record))
     names = ', '.join(c['name'] for c in now)
     counted = ['성적표에서 이미 딴 것']
     if passing:
@@ -370,6 +372,56 @@ def retake_when(kg, user, sel, said, judged):
         text = ', '.join('%s은 %s' % (c['name'], course_rules.opens_text(c)) for c in courses)
     return answer_with(
         user, '%s이 열리는 학기' % names, text, '앞에서 말한 과목(%s)을 다시 들으려면 언제 열리는지 묻는다' % names
+    )
+
+
+_AGAIN_WHEN = re.compile(
+    r'(?:언제|몇\s*학기|어느\s*학기|무슨\s*학기)\S{0,2}\s*(?:에\s*)?(?:다시|재수강|재이수|또\s*들)|(?:다시|재수강|재이수)\S{0,4}\s*(?:들\S{0,5}\s*)?(?:언제|몇\s*학기|어느\s*학기)'
+)
+
+
+def _next_time(course, following):
+    """'2029-2학기' — 다음 정규 학기부터 보아 이 과목이 처음 열리는 학기. 다음 학기를 모르면 None."""
+    if not following:
+        return None
+    year, term = int(following[0]), int(following[1])
+    for _ in range(2):
+        if str(term) in course_rules.terms_of(course):
+            return '%d-%d학기' % (year, term)
+        year, term = (year, 2) if term == 1 else (year + 1, 1)
+    return None
+
+
+def again_when(kg, user, sel, said, judged):
+    """'데통 운체 둘 다 떨어지면 언제 다시 들어'·'소공 F 난 건 언제 다시 들을 수 있어요?' — 이름을 말했거나 '둘 다'로 가리킨 과목이 다음에 열리는 학기를 답에 넣는다."""
+    q = said[-1]
+    if not _AGAIN_WHEN.search(q) or re.search(r'신청|기간|며칠|날짜|몇\s*월|까지|친구|선배|후배|동기|등록', q):
+        return user
+    courses = course_rules.courses_named_or_short(kg, q)
+    if not courses and re.search(r'둘|두\s*(?:개|과목)|그거|그것|그건|이거|걔네|셋|다\s', q):
+        for text in reversed(said[-4:-1]):
+            courses = course_rules.courses_named_or_short(kg, text) + [
+                c for c in courses if c not in course_rules.courses_named_or_short(kg, text)
+            ]
+            if len(courses) >= (1 if re.search(r'그거|그것|그건|이거', q) else 2):
+                break
+    if not 1 <= len(courses) <= 4 or any(not course_rules.terms_of(c) for c in courses):
+        return user
+    following = _next_term(judged) if judged else None
+    parts = []
+    for c in courses:
+        terms, when = sorted(course_rules.terms_of(c)), _next_time(c, following)
+        parts.append(
+            '%s은 %s학기에%s 열림%s'
+            % (c['name'], '·'.join(terms), '만' if len(terms) == 1 else '', ' — 다음에 열리는 때는 %s' % when if when else '')
+        )
+    names = ', '.join(c['name'] for c in courses)
+    return answer_with(
+        user,
+        '%s이 다음에 열리는 학기' % names,
+        '. '.join(parts),
+        '%s을 다시 들으려면 언제 들을 수 있는지 묻는다' % names,
+        편성=', '.join('%s %s' % (c['name'], course_rules.opens_text(c)) for c in courses),
     )
 
 
@@ -805,6 +857,7 @@ RULES = (
     ai_done,
     added_so_far,
     in_one_term,
+    again_when,
     retake_when,
     retake_once,
     open_among,

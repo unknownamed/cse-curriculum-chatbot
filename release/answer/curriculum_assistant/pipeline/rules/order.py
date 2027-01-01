@@ -871,8 +871,9 @@ def _major_not_taken(r):
 
 
 def _asks_my_grade(r):
-    """앞에서 말한 과목의 성적을 짧게 물으면 본인 기록으로 답한다."""
-    if r.transcript and GRADE_ASK.match(re.sub(r'[?？.~!]', '', flat(r.q))) and r.previous:
+    """앞에서 말한 과목의 성적을 짧게 묻거나 과목 이름을 대고 성적을 물으면 본인 기록으로 답한다."""
+    follows = r.previous and GRADE_ASK.match(re.sub(r'[?？.~!]', '', flat(r.q)))
+    if r.transcript and (follows or transcript_rules.grade_asked_of(r.kg, r.q)):
         r.sel[transcript_context.TARGET_KEY] = transcript_context.OWN
         r.sel['route'] = _personal(r.route)
 
@@ -1686,6 +1687,10 @@ def write_fillings(kg, user, sel, said, judged=None):
 
 
 SHORT_RULES = (
+    course_rules.class_arranged,
+    course_rules.why_required,
+    transcript_rules.own_grade,
+    transcript_rules.taken_in_year,
     course_rules.credit_list,
     course_rules.season_credits,
     transcript_rules.failed_must,
@@ -1700,6 +1705,7 @@ SHORT_RULES = (
     cohort_rules.other_years,
     transcript_rules.fail_now,
     transcript_rules.per_term,
+    transcript_rules.share_credits,
     transcript_rules.pass_kind,
     transcript_rules.must_names,
     transcript_rules.next_must,

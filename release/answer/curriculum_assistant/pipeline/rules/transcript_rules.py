@@ -1443,6 +1443,8 @@ def only_fail(kg, user, sel, said, judged):
     already = [x for x in lack_anyway if x in lack]
     names = ', '.join(str(c['과목명']) for c in failing)
     asks_graduation = '졸업' in q and bool(new or already)
+    asked = re.search(r'전공|교양', q)  # '나머지는 다 통과해도 전공 78학점이 안 되는 거죠?' — 물은 구분의 그때 학점도 함께
+    row = requirement_rows(then).get(asked[0] + ' 학점') if asked else None
     if new:
         text = '새로 모자라게 되는 것: %s. 졸업학점은 %s(기준 %s)' % (
             ', '.join(new),
@@ -1457,6 +1459,7 @@ def only_fail(kg, user, sel, said, judged):
         % (names, ' 졸업할 수 있는지' if asks_graduation else ''),
         ('안 됨 — ' if asks_graduation else '') + text,
         '%s만 빼고(통과하지 못하고) 나머지를 모두 통과했을 때를 묻는다' % names,
+        **({'그때의 %s 학점' % asked[0]: '%s(기준 %s)' % (row.get('학생'), row.get('기준'))} if row else {}),
         이_과목과_관계없이_이미_모자란_것=', '.join(already),
     )
 
@@ -1650,6 +1653,105 @@ def grade_of(kg, user, sel, said, judged):
         for c in times
     ]
     return answer_with(user, '%s의 성적' % name, ', '.join(grades), '앞에서 말한 과목 %s의 성적을 묻는다' % name)
+
+
+_ASKS_GRADE = re.compile(
+    r'(?:성적|점수)\S{0,2}\s*(?:이|은|는|을|를)?\s*(?:뭐|머|뭘|몇|어떻게|어케|얼마|무엇|알려|보여|좀\s*$)|(?:몇\s*점|뭐|뭘|머|얼마|(?:무슨|어떤)\s*(?:성적|학점)|학점\s*몇)\s*(?:을|를)?\s*(?:받았|받은|받음|받앗|나왔|나온|나옴|맞았|떴)'
+)
+
+
+_NOT_OWN_GRADE = re.compile(
+    r'재수강|면제|평점|평균|매겨|매기|평가|반영|프로(?!그)|퍼센트|시험|과제|잘\s*받|기준|이상|이하|넘|해야|야\s*(?:돼|되|해)|면\s|공개|언제|비율|처음|첫|번째|마지막|제일|가장|친구|선배|후배|동기|보통|다른|토익|오픽|영어\s*(?:시험|점수)'
+)
+
+
+def grade_asked_of(kg, q):
+    """이름을 말하고 본인 성적을 묻는 말이면 그 과목들(셋까지), 아니면 []."""
+    if not _ASKS_GRADE.search(q) or _NOT_OWN_GRADE.search(q):
+        return []
+    courses = course_rules.courses_named_or_short(kg, q)
+    return courses if len(courses) <= 3 else []
+
+
+def own_grade(kg, user, sel, said, judged):
+    """'저 자료구조 성적 뭐예요?'·'알고 몇 점 받았더라' — 이름을 말한 과목의 본인 성적을 답에 넣는다. 과목 설명을 묻는 말로 읽혀 '성적 기록이 없다'고 하던 것."""
+    courses = grade_asked_of(kg, str(said[-1])) if judged else []
+    if not courses:
+        return user
+    parts = []
+    for name in (c['name'] for c in courses):
+        times = [c for c in judged[1] if str(c.get('과목명')) == name]
+        if not times:
+            parts.append('%s: 성적표에 기록이 없음' % name)
+        else:
+            parts.append(
+                '%s: %s'
+                % (
+                    name,
+                    ', '.join(
+                        '%s(%s-%s학기)' % (letter_grade(c) or '아직 없음, 듣는 중', c.get('년도'), c.get('학기'))
+                        for c in times
+                    ),
+                )
+            )
+    names = '·'.join(c['name'] for c in courses)
+    return answer_with(user, '성적표에 적힌 %s의 성적' % names, '. '.join(parts), '본인이 받은 %s의 성적을 묻는다' % names)
+
+
+_TAKEN_IN_YEAR = re.compile(
+    r'([1-4])\s*학년\s*(?:때|에|동안)?(?:에)?\s*(?:내가|제가)?\s*(?:들은|들었던|이수한|수강한)\s*(?:거|것|게|과목|수업)?\s*(?:중에?서?|가운데)?\s*(?P<kind>전공\s*필수|전필|전공\s*선택|전선|전공|교양|과목)'
+)
+_KIND_IN_YEAR = {'전필': '전공필수', '전선': '전공선택'}
+
+
+def taken_in_year(kg, user, sel, said, judged):
+    """'2학년 때 들은 전공 다 말해봐 > 그 중에 필수는?' — 그 학년에 편성된 과목이 아니라, 성적표에서 그때 들은 과목을 답에 넣는다."""
+    q, kind = str(said[-1]), None
+    m = _TAKEN_IN_YEAR.search(q)
+    if not m and len(said) > 1:
+        then = re.match(
+            r'^(?:그럼|그러면)?(?:그중에서?|그중|거기서|그가운데)(전공필수|전필|필수|전공선택|전선|교양|전공)(?:만|는|은|과목은)?(?:뭐|뭐야|뭐있어|뭐예요|요)?$',
+            re.sub(r'[?？.~!]', '', flat(q)),
+        )
+        m = _TAKEN_IN_YEAR.search(str(said[-2])) if then else None
+        kind = {'필수': '전공필수'}.get(then[1], _KIND_IN_YEAR.get(then[1], then[1])) if then else None
+    if (
+        not judged
+        or not m
+        or re.search(r'친구|선배|후배|동기|보통|해야|인정|몇\s*학점|성적|평점|못|안\s*들', q)
+        or course_rules.courses_named_or_short(kg, q)
+    ):
+        return user
+    year = int(m[1])
+    kind = kind or _KIND_IN_YEAR.get(flat(m['kind']), flat(m['kind']))
+    terms = sorted({(int(c['년도']), str(c['학기'])) for c in judged[1] if str(c['학기']) in ('1', '2')})
+    mine = terms[2 * year - 2 : 2 * year]
+    if not mine:
+        return user
+    first, until = mine[0], terms[2 * year] if len(terms) > 2 * year else (9999, '')
+
+    def when(c):
+        return int(c['년도']), {'1': 1, '하계': 1.5, '2': 2, '동계': 2.5}.get(str(c['학기']), 1.5)
+
+    low = (first[0], int(first[1]))
+    high = (until[0], int(until[1] or 9))
+    rows = [
+        c
+        for c in judged[1]
+        if low <= when(c) < high and (kind == '과목' or kind in str(c.get('이수구분')))
+    ]
+    listed = ', '.join(
+        '%s(%s-%s학기, %s, %s)'
+        % (c['과목명'], c['년도'], c['학기'], c.get('이수구분'), letter_grade(c) or '듣는 중')
+        for c in sorted(rows, key=when)
+    )
+    what = '과목' if kind == '과목' else kind + ' 과목'
+    return answer_with(
+        user,
+        '성적표에서 %d학년 때(정규 학기로 %d번째와 %d번째 학기) 들은 %s' % (year, 2 * year - 1, 2 * year, what),
+        listed and '%d개 — %s' % (len(rows), listed) or '없음',
+        '본인이 %d학년 때 실제로 들은 %s을 묻는다. 그 학년에 편성된 과목이 아니라 성적표에서 들은 과목으로 답한다' % (year, what),
+    )
 
 
 def retake(kg, user, sel, said, judged):
@@ -1903,7 +2005,7 @@ def fail_now(kg, user, sel, said, judged):
 
 
 _IN_SO_MANY_TERMS = re.compile(
-    r'([1-8]|한|두|세|네)\s*학기\s*(?:로|에|동안|만에|안에|면)?\s*(?:나누|나눠|끝내|끝낼|다\s*들|채우|채울|졸업|하면)'
+    r'([1-8]|한|두|세|네)\s*학기\s*(?:로|에|동안|만에|안에|면)?\s*(?:고르게|똑같이)?\s*(?:나누|나눠|끝내|끝낼|다\s*들|채우|채울|졸업|하면)'
 )
 
 
@@ -1962,6 +2064,52 @@ def _left_to_divide_said(user, said):
     if len(rows) != 1:
         return None
     return float(rows[0]['부족 학점']), '%s학점' % rows[0]['학생이 말한 학점']
+
+
+_SHARE_CREDITS = re.compile(
+    r'(?<![\d.])(\d{1,3})\s*(?:학점)?(?:을|를|은|이)?\s*(?:남은|앞으로|그냥)?\s*(두|세|네|다섯|여섯|[2-8])\s*(?:개\s*)?학기\s*(?:로|에|동안)?\s*(?:걸쳐|고르게|똑같이|균등하게)?\s*(?:나누|나눠|나눈)'
+)
+_LEFT_IN_TERMS = re.compile(
+    r'(?<![\d.])(\d{1,3})\s*학점\s*(?:이|은|을)?\s*남\S{0,4}.{0,6}?(두|세|네|다섯|여섯|[2-8])\s*학기\s*(?:가|이|는|밖에)?\s*(?:안\s*)?남'
+)
+_MANY = dict(COUNT_WORDS_ALL, 다섯=5, 여섯=6, 일곱=7, 여덟=8)
+_OTHER_TERMS = re.compile(
+    r'^(?:그럼|그러면|근데)?(두|세|네|다섯|여섯|[2-8])(?:개)?학기(?:로|에|동안)?(?:나누|나눠들으|하)?(?:면|는|은)(?:요)?$'
+)
+
+
+def share_credits(kg, user, sel, said, judged):
+    """'전공선택 57을 세 학기에 나눠 들으면 한 학기에 몇 학점씩이야? > 네 학기면?' — 말한 학점을 말한 학기 수로 나눈 값을 답에 넣는다."""
+    q = said[-1]
+    m = _SHARE_CREDITS.search(q)
+    if m:
+        credits, word = int(m[1]), m[2]
+    else:
+        other = _OTHER_TERMS.match(re.sub(r'[?？.~!]', '', bare(q)))
+        before = [_SHARE_CREDITS.search(t) or _LEFT_IN_TERMS.search(t) for t in reversed(said[-4:-1])] if other else []
+        m = next(filter(None, before), None)
+        if not m:
+            return user
+        credits, word = int(m[1]), other[1]
+    terms = _MANY.get(word) or int(word)
+    if not 2 <= credits <= 130:
+        return user
+    each = credits / terms
+    if each == int(each):
+        text = '%s학점씩' % number_text(each)
+    else:
+        text = '%s%s학점씩(학점은 정수이니 한 학기에 %d학점씩이면 넉넉함)' % (
+            '' if each * 4 == int(each * 4) else '약 ',
+            number_text(round(each, 2)),
+            int(each) + 1,
+        )
+    return answer_with(
+        user,
+        '%d학점을 %d학기로 고르게 나눈 한 학기 학점' % (credits, terms),
+        '한 학기에 %s — %d학점 ÷ %d학기' % (text, credits, terms),
+        '%d학점을 %d학기로 나누면 한 학기에 몇 학점인지 묻는다' % (credits, terms),
+        참고='한 학기에 신청할 수 있는 최대 학점은 자료에 없음',
+    )
 
 
 _IS_KIND_DONE = re.compile(

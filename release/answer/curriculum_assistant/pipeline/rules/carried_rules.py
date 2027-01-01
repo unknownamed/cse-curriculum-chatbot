@@ -414,8 +414,11 @@ def fine_if_failed(kg, user, sel, said, judged):
         record = judged_then(kg, judged, Carried(passing=True), names)
         gap = [x for x in lacking(record) if x not in lacking(judged_then(kg, judged, Carried(passing=True)))]
         if gap != new:
-            more['말씀하신 과목이 인정되지 않으면'] = (
-                '모자라게 되는 것: %s' % ', '.join(gap) if gap else '그래도 새로 모자라는 요건 없음'
+            more['위 답과 달라지는 때'] = (
+                '성적표에 없는 %s이 끝내 인정되지 않는 때에만 %s. 인정되면 모자라지 않음'
+                % (', '.join(state.courses), ', '.join(gap))
+                if gap
+                else '없음 — 말씀하신 과목이 인정되지 않아도 새로 모자라는 요건 없음'
             )
     _mark_excess(sel, then)
     whole = requirement_rows(then)
@@ -582,6 +585,65 @@ _KINDS = (
 )
 
 
+_COUNTED_YET = re.compile(
+    r'(?:들어가|들어갔|들어간|포함|잡혀|잡혔|잡힌|계산|반영|합쳐|합산|세어|셈|쳐\s*(?:주|줘|져|진)|인정)'
+)
+_TAKING_NOW = re.compile(r'듣는\s*중|듣고\s*있|수강\s*중|벌써|이미|아직|지금|이번\s*학기')
+_SAME_FOR = re.compile(
+    r'^(?:그럼|그러면|근데|그리고|아)?\s*(?P<a>[가-힣A-Za-z0-9 ]{2,14}?)(?:은|는|도|이랑|랑)?(?:요)?\s*(?:똑같아|똑같은|같아|마찬가지|그래|그런|그렇)?\S{0,4}[?？.~]*$'
+)
+
+
+def _asks_counted_yet(text):
+    """'운체 지금 듣는 중인데 벌써 전필에 들어가 있어?' — 듣는 과목의 학점이 이미 셈에 들어갔는지 묻는가."""
+    return bool(
+        _COUNTED_YET.search(text)
+        and _TAKING_NOW.search(text)
+        and not re.search(r'면(?![제접])|통과|다음\s*학기|몇\s*학점|두\s*번|중복|재수강|다시|친구|선배|동기|후배|왜', text)
+    )
+
+
+def counted_yet(kg, user, sel, said, judged):
+    """'운체 지금 듣는 중인데 벌써 전필에 들어가 있어? > 데통도?' — 성적이 나오기 전에는 학점으로 세지 않는다는 것을, 그 과목의 기록과 함께 답에 넣는다."""
+    q = said[-1].strip()
+    if not judged:
+        return user
+    courses = course_rules.courses_named_or_short(kg, q)
+    if not _asks_counted_yet(q):
+        follows = len(said) > 1 and len(flat(q)) <= 14 and _SAME_FOR.match(q)
+        asked = [t for t in said[-3:-1] if _asks_counted_yet(t)]
+        if not follows or not asked or len(said) > 2 and asked != [said[-2]] and not _SAME_FOR.match(said[-2].strip()):
+            return user
+    if not 1 <= len(courses) <= 4:
+        return user
+    taking = {str(c.get('과목명')): c for c in in_progress(judged)}
+    passed = passed_names(judged)
+    if not any(c['name'] in taking for c in courses) and _asks_counted_yet(q):
+        return user
+    parts = []
+    for course in courses:
+        name, kind = course['name'], course_rules.kind_of(course)
+        if name in taking:
+            row = taking[name]
+            parts.append(
+                '%s: 아직 들어가지 않음 — %s-%s학기에 듣는 중이라 성적이 없음. 통과하면 %s %s학점으로 셈'
+                % (name, row.get('년도'), row.get('학기'), kind, number_text(row.get('학점') or 0))
+            )
+        elif name in passed:
+            parts.append('%s: 이미 들어감 — 이수해서 %s %s학점으로 셈' % (name, kind, number_text(course_rules.credits_of(course))))
+        elif any(str(c.get('과목명')) == name for c in judged[1]):
+            parts.append('%s: 들어가지 않음 — 들었지만 학점을 얻지 못함' % name)
+        else:
+            parts.append('%s: 들어가지 않음 — 성적표에 이수 기록이 없음' % name)
+    names = '·'.join(c['name'] for c in courses)
+    return answer_with(
+        user,
+        '%s의 학점이 지금 셈에 들어가 있는지' % names,
+        '. '.join(parts),
+        '%s의 학점이 벌써 이수한 학점에 들어가 있는지 묻는다. 어떤 구분의 과목인지가 아니라 지금 들어가 있는지를 먼저 답한다' % names,
+    )
+
+
 def credits_had(kg, user, sel, said, judged):
     """'(2024학번이라 졸업 판정은 안 됨 →) 그럼 제가 딴 전공 학점이 몇인지만요' — 졸업 판정을 하지 않는 학생도, 성적표의 이수구분대로 더한 학점은 답에 넣는다."""
     q = said[-1]
@@ -715,6 +777,7 @@ RULES = (
     taken_or_not,
     untaken_next_term,
     kind_on_transcript,
+    counted_yet,
     credits_had,
     only_this_short,
     low_grade_kept,

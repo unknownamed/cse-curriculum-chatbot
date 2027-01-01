@@ -90,6 +90,15 @@ class AnswerFlowTest(unittest.TestCase):
         self.assertTrue(reply['answer_generation']['answer_withheld'])
         self.assertNotIn('77', reply['answer_text'])
 
+    def test_credits_shared_over_said_terms(self):
+        """말한 학점을 말한 학기 수로 나눈 값은 내보내고, 말하지 않은 수로 나눈 값은 막는다."""
+        question = '전공 78학점을 여섯 학기 동안 고르게 들으면 학기마다 몇 학점이에요?'
+        picked = selection(question_resolved='전공 78학점을 6개 학기에 나누면 한 학기에 몇 학점인지 묻는다.')
+        reply, _ = ask(question, picked, '학기당 13학점씩 이수하면 됩니다.')
+        self.assertEqual(reply['answer_text'], '학기당 13학점씩 이수하면 됩니다.')
+        reply, _ = ask(question, picked, '학기당 14.5학점씩 이수하면 됩니다.')
+        self.assertTrue(reply['answer_generation']['answer_withheld'])
+
     def test_broken_selection_does_not_crash(self):
         reply, _ = ask(self.QUESTION, '깨진 출력', '무엇이 궁금한지 조금 더 알려 주세요.')
         self.assertEqual(reply['answer_status'], 'CLARIFICATION_ASKED')

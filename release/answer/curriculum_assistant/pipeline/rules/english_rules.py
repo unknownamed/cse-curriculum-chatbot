@@ -196,9 +196,10 @@ def _grade_name(grade):
 def opic(kg, user, sel, said):
     """'오픽 IM2인데 면제돼?' — 말한 등급이 면제 기준표의 등급보다 높은지 낮은지 견준 답을 넣는다."""
     grades = opic_grades(said)
-    ladder = re.search(r'단계|순서|올리|올려', said[-1])
+    ladder = re.search(r'단계|순서|올리|올려|(?:한|두|세|[1-3])\s*(?:칸|등급|계단)|오르면|올라가면|올랐', said[-1])
     if not grades and ladder and len(said) > 1:
-        grades = opic_grades(said[:-1])  # '(IL인데) 한 단계만 올리면 돼요?'
+        # '(IL인데) 한 단계만 올리면 돼요? > 두 단계면?' — 앞의 세 질문까지 거슬러 등급을 찾는다
+        grades = next(filter(None, (opic_grades(said[: len(said) - k]) for k in range(1, min(4, len(said))))), [])
     node = kg.nodes.get('COND.ENGLISH')
     if not grades or not node:
         return user
@@ -217,7 +218,7 @@ def opic(kg, user, sel, said):
     if grades == [need] and re.search(r'옆|괄호|표기|글자|인쇄|(?:칸|행)(?:에|의)', said[-1]):
         return user  # 등급이 아니라 표에 적힌 글자를 물음
     at = _OPIC_ORDER.index(need)
-    verdicts = []
+    verdicts, climbed = [], False
     for grade in grades:
         if grade == 'IM':
             verdicts.append('숫자 없는 IM: IM1·IM2·IM3 가운데 무엇이든 면제됨(IM1은 기준과 같고 IM2·IM3은 기준보다 높음)')
@@ -228,7 +229,10 @@ def opic(kg, user, sel, said):
         elif below < 0:
             verdicts.append('%s: 기준(%s)보다 높은 등급이라 면제됨' % (_grade_name(grade), need))
         else:
-            verdicts.append('%s: 기준(%s)보다 낮은 등급이라 면제 안 됨' % (_grade_name(grade), need))
+            after = _after_steps(grade, said[-1], at) if ladder else []
+            climbed = climbed or bool(after)
+            verdicts += after  # 몇 단계 오르면 되는지 물었으면 그 결론이 먼저
+            verdicts.append('%s%s: 기준(%s)보다 낮은 등급이라 면제 안 됨' % ('지금 등급 ' if after else '', _grade_name(grade), need))
             if ladder:
                 verdicts.append('%s에서 %d단계 올리면 %s이 되어 면제됨' % (grade, below, need))
     if grades != [need]:
@@ -243,8 +247,22 @@ def opic(kg, user, sel, said):
     return add_row(
         user,
         row,
-        '%s — 말한 시험은 OPIc, 등급은 %s이다. %s' % (said[-1].strip(), ', '.join(grades), ANSWER_FIRST),
+        '%s — 말한 시험은 OPIc, 등급은 %s이다. %s%s'
+        % (said[-1].strip(), ', '.join(grades), '그만큼 오른 등급으로 면제되는지 묻는다. ' if climbed else '', ANSWER_FIRST),
     )
+
+
+_STEPS = {'한': 1, '두': 2, '세': 3, '1': 1, '2': 2, '3': 3}
+
+
+def _after_steps(grade, q, at):
+    """'(NH인데) 두 칸 오르면 그땐 됨?' — 말한 만큼 올랐을 때의 등급과 면제 여부. 몇 단계인지 말하지 않았으면 []."""
+    m = re.search(r'(한|두|세|[1-3])\s*(?:칸|단계|등급|계단)', q)
+    if not m:
+        return []
+    then = min(_OPIC_ORDER.index(grade) + _STEPS[m[1]], len(_OPIC_ORDER) - 1)
+    verdict = '기준 등급 이상이라 면제됨' if then >= at else '아직 기준보다 낮아 면제 안 됨'
+    return ['%s에서 %s단계 오르면 %s: %s' % (grade, _STEPS[m[1]], _grade_name(_OPIC_ORDER[then]), verdict)]
 
 
 def both_eng(kg, user, sel, said, judged):
@@ -284,7 +302,7 @@ def no_test(kg, user, sel, said, judged):
         not named
         or not table
         or any(n.lower() in table.lower() for n in named)
-        or not re.search(r'점|면제|인정|되|돼|등급', ' '.join(said[-2:]))
+        or not re.search(r'점|면제|인정|되|돼|등급|대학\s*영어|대영|영어', ' '.join(said[-2:]))
     ):
         return user
     return answer_with(

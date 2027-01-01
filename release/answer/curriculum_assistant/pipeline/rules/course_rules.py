@@ -2358,6 +2358,59 @@ def _kinds_to_sum(q, previous):
     }
 
 
+_CLASS_ARRANGED = (('분반 수', r'분반'), ('정원', r'(?<![가-힣])(?:수강\s*|최대\s*)?정원(?!\s*교수)'), ('강의실', r'강의실'), ('수업 요일과 시간', r'무슨\s*요일|몇\s*교시'))
+
+
+def class_arranged(kg, user, sel, said, judged):
+    """'그 수업 이번 학기에 몇 분반 열려요?' — 분반·정원·강의실·요일은 자료에 없다고 답한다. 개설 학기로 바꿔 답하거나 수를 지어내던 것."""
+    q = said[-1]
+    asked = [name for name, pattern in _CLASS_ARRANGED if re.search(pattern, q)]
+    if not asked or len(flat(q)) > 40 or re.search(r'학년\s*정원|입학', q):
+        return user
+    courses = courses_named_or_short(kg, q) or [
+        by_name(kg)[m['언급']]
+        for m in sel.get('mentions') or []
+        if isinstance(m, dict) and m.get('언급') in by_name(kg)
+    ]
+    what = '·'.join(asked)
+    who = courses[0]['name'] + '의 ' if len(courses) == 1 else ''
+    return answer_with(
+        user,
+        '%s%s' % (who, what),
+        '자료에 없음 — 교육과정 자료에는 과목의 학점·이수구분·편성 학년과 학기만 있고 %s에 대한 내용은 없음' % what,
+        '%s%s에 대해 묻는다' % (who, what),
+        편성='%s, %s' % (kind_of(courses[0]), opens_text(courses[0])) if len(courses) == 1 else None,
+    )
+
+
+_WHY_REQUIRED = re.compile(
+    r'왜\s*(?:꼭\s*|굳이\s*)?(?:전공\s*)?(?:필수|전필)\s*(?:예요|에요|이에요|야|임|이야|인가|인지|인\s*거|죠|지|냐|로|과목)|(?:필수|전필)(?:인|로\s*(?:정한|넣은|한))\s*(?:이유|까닭)'
+)
+
+
+def why_required(kg, user, sel, said, judged):
+    """'심층상담은 왜 필수예요?' — 필수로 정한 까닭은 자료에 없고, 적혀 있는 것은 전공필수로 지정됐다는 것뿐이라고 답한다. '필수라서 필수'라고 하던 것."""
+    q = said[-1]
+    courses = courses_named_or_short(kg, q)
+    if not courses and re.search(r'(?:전필|전공\s*필수)\S{0,4}\s*왜\s*(?:이렇게\s*)?(?:9|아홉|많)|왜\s*(?:전필|전공\s*필수)\S{0,4}\s*(?:이렇게\s*)?(?:9|아홉|많)', q):
+        return answer_with(
+            user,
+            '전공필수를 9과목으로 정한 까닭',
+            '자료에 없음 — 적혀 있는 것은 전공필수 9과목(21학점)을 모두 이수해야 한다는 것뿐임',
+            '전공필수가 왜 9과목이나 되는지 묻는다',
+        )
+    if not _WHY_REQUIRED.search(q) or len(courses) != 1 or kind_of(courses[0]) != '전공필수' or re.search(r'안\s|모자|부족', q):
+        return user
+    name = courses[0]['name']
+    return answer_with(
+        user,
+        '%s을 필수로 정한 까닭' % name,
+        '자료에 없음 — 적혀 있는 것은 %s이 전공필수로 지정되어 있어 반드시 이수해야 한다는 것뿐임' % name,
+        '%s을 왜 필수로 정했는지 묻는다' % name,
+        편성='%s학점, %s' % (number_text(credits_of(courses[0])), opens_text(courses[0])),
+    )
+
+
 def why_zero(kg, user, sel, said, judged):
     """'산학캡스톤디자인1은 왜 0학점이에요?' — 까닭은 자료에 없다고 답한다."""
     q = said[-1]
