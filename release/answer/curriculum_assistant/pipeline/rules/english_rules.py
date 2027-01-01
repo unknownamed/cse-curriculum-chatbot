@@ -1,4 +1,4 @@
-"""영어: 이수면제 시험의 점수, 대학영어Ⅰ·Ⅱ를 둘 다 들었을 때.
+"""영어: 이수면제 시험의 점수와 OPIc 등급, 대학영어Ⅰ·Ⅱ를 둘 다 들었을 때.
 
 모두 작성 입력(user)을 받아, 맞는 질문이면 프로그램이 정한 답을 맨 앞에 넣은 새 작성 입력을, 아니면 받은 그대로를 돌려준다.
 order.py의 note_…·write_…가 차례대로 부른다.
@@ -139,6 +139,112 @@ def exam(kg, user, sel, said, judged):
             면제되면='학점이 인정되는 것은 아니므로 그만큼 다른 교양을 더 들어 교양 34학점을 채워야 함',
         )
     return user
+
+
+_OPIC = re.compile(r'오픽|opic', re.I)
+# OPIc 등급(낮은 것부터). 이 차례는 시험의 일반적인 등급 차례이고, 자료에는 기준 등급(IM1)만 적혀 있다.
+_OPIC_ORDER = ('NL', 'NM', 'NH', 'IL', 'IM1', 'IM2', 'IM3', 'IH', 'AL')
+_OPIC_NAMES = {'N': 'Novice', 'I': 'Intermediate', 'A': 'Advanced', 'L': 'Low', 'M': 'Mid', 'H': 'High'}
+_GRADE_WORDS = (
+    (r'아이\s*엠\s*(?:원|일)', 'IM1'),
+    (r'아이\s*엠\s*(?:투|이(?!\s*에요|예요|야|요|고|면|라|나|니|지))', 'IM2'),
+    (r'아이\s*엠\s*(?:쓰리|삼)', 'IM3'),
+    (r'아이\s*엠|인터미디[엇어]트?\s*미드|intermediate\s*mid', 'IM'),
+    (r'아이\s*에이치|인터미디[엇어]트?\s*하이|intermediate\s*high', 'IH'),
+    (r'아이\s*엘(?!츠|티)|인터미디[엇어]트?\s*로우?|intermediate\s*low', 'IL'),
+    (r'에이\s*엘(?!츠|티)|어드밴스드?\s*로우?|advanced\s*low', 'AL'),
+    (r'노비스\s*하이|novice\s*high', 'NH'),
+    (r'노비스\s*미드|novice\s*mid', 'NM'),
+    (r'노비스\s*로우?|novice\s*low', 'NL'),
+)
+_OPIC_GRADE = re.compile(r'(?<![A-Za-z])(NL|NM|NH|IL|IM\s*-?\s*[123](?!\d)|IM|IH|AL)(?![A-Za-z])', re.I)
+
+
+def opic_grades(said):
+    """이번 질문에서 말한 OPIc 등급들. 시험 이름이 이번 질문에 없으면 가장 가까운 앞 질문의 시험으로 보고, 어디에도 없으면 영어 면제를 말하는 대화로 보일 때만 OPIc로 본다."""
+    grades = _grades_in(said[-1])
+    if not grades and len(said) > 1 and _OPIC.search(said[-1]) and not _named_test(said[:-1]):
+        grades = _grades_in(said[-2])  # '(IM2 받았는데 영어 빼도 돼?) 아 시험은 오픽이요'
+    test = _named_test(said)
+    if not test:  # 기준표에서 이런 등급을 쓰는 시험은 OPIc뿐
+        recent = ' '.join(said[-3:])
+        known = grades != ['IL'] and ('영어' in recent or any(re.match(r'IM\d', g) for g in grades))  # IL은 표의 이룸 표시이기도 함
+        if known or re.search(r'면제|대학\s*영어|대영', recent):
+            test = 'OPIc'
+    if not _OPIC.search(test) or _SPEAK.search(test):
+        return []  # 토익 스피킹도 같은 이름의 등급을 쓴다
+    return grades
+
+
+def _grades_in(text):
+    """글에 나온 등급 이름들(IM2, 아이엠투, intermediate high)."""
+    for words, grade in _GRADE_WORDS:
+        text = re.sub(words, ' %s' % grade, text, flags=re.I)
+    return list(dict.fromkeys(re.sub(r'[\s-]', '', g).upper() for g in _OPIC_GRADE.findall(text)))
+
+
+def _named_test(said):
+    """최근 세 질문 가운데 시험 이름을 말한 가장 가까운 질문. 없으면 ''."""
+    return next((x for x in reversed(said[-3:]) if _TEST.search(x) or _SPEAK.search(x)), '')
+
+
+def _grade_name(grade):
+    """'IH' → 'IH(Intermediate High)'."""
+    return '%s(%s %s)' % (grade, _OPIC_NAMES[grade[0]], _OPIC_NAMES[grade[1]])
+
+
+def opic(kg, user, sel, said):
+    """'오픽 IM2인데 면제돼?' — 말한 등급이 면제 기준표의 등급보다 높은지 낮은지 견준 답을 넣는다."""
+    grades = opic_grades(said)
+    ladder = re.search(r'단계|순서|올리|올려', said[-1])
+    if not grades and ladder and len(said) > 1:
+        grades = opic_grades(said[:-1])  # '(IL인데) 한 단계만 올리면 돼요?'
+    node = kg.nodes.get('COND.ENGLISH')
+    if not grades or not node:
+        return user
+    if '졸업' in said[-1] and not re.search(r'면제|영어\s*(?:수업|과목|안)|대학\s*영어|대영', said[-1]):
+        return user
+    need = next(
+        (
+            re.match(r'[A-Z]+\d?', str(r['values'].get('면제 표의 성적·점수 원문')))[0]
+            for r in node.get('member_rows') or []
+            if isinstance(r.get('values'), dict) and r['values'].get('면제 표의 영어시험 명칭') == 'OPIc'
+        ),
+        None,
+    )
+    if need not in _OPIC_ORDER:
+        return user
+    if grades == [need] and re.search(r'옆|괄호|표기|글자|인쇄|(?:칸|행)(?:에|의)', said[-1]):
+        return user  # 등급이 아니라 표에 적힌 글자를 물음
+    at = _OPIC_ORDER.index(need)
+    verdicts = []
+    for grade in grades:
+        if grade == 'IM':
+            verdicts.append('숫자 없는 IM: IM1·IM2·IM3 가운데 무엇이든 면제됨(IM1은 기준과 같고 IM2·IM3은 기준보다 높음)')
+            continue
+        below = at - _OPIC_ORDER.index(grade)
+        if not below:
+            verdicts.append('%s: 기준 등급과 같아 면제됨' % _grade_name(grade))
+        elif below < 0:
+            verdicts.append('%s: 기준(%s)보다 높은 등급이라 면제됨' % (_grade_name(grade), need))
+        else:
+            verdicts.append('%s: 기준(%s)보다 낮은 등급이라 면제 안 됨' % (_grade_name(grade), need))
+            if ladder:
+                verdicts.append('%s에서 %d단계 올리면 %s이 되어 면제됨' % (grade, below, need))
+    if grades != [need]:
+        sel['OPIc 등급을 견줌'] = True
+    row = {'계산': '말한 OPIc 등급으로 대학영어(글로벌의사소통) 이수가 면제되는지', '답': '. '.join(verdicts)}
+    if len(grades) > 1 or ladder:
+        row['OPIc 등급 차례(낮은 것부터)'] = ' < '.join(map(_grade_name, _OPIC_ORDER))
+    if '편입' in ' '.join(said[-3:]):
+        row['편입생이면'] = '교양 이수 의무가 없어 영어 성적과 관계없이 대학영어를 듣지 않아도 됨'
+    else:
+        row['면제되면'] = '학점이 인정되는 것은 아니므로 그만큼 다른 교양을 더 들어 교양 34학점을 채워야 함'
+    return add_row(
+        user,
+        row,
+        '%s — 말한 시험은 OPIc, 등급은 %s이다. %s' % (said[-1].strip(), ', '.join(grades), ANSWER_FIRST),
+    )
 
 
 def both_eng(kg, user, sel, said, judged):

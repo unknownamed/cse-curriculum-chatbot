@@ -918,10 +918,13 @@ def _without_other_type(r):
 
 
 def _english_test_exempts(r):
-    """'토익 점수 있으면 대학영어 안 들어도 돼?' — 영어 면제 규정을 고르지 않았으면 더한다."""
+    """'토익 점수 있으면 대학영어 안 들어도 돼?'·'(오픽은요?) 전 IH인데' — 영어 면제 규정을 고르지 않았으면 더한다."""
     if (
-        _LANGUAGE_TESTS.search(r.q)
-        and re.search(r'면제|대학영어|대영|글로벌|안\s*들어도', r.q)
+        (
+            _LANGUAGE_TESTS.search(r.q)
+            and re.search(r'면제|대학영어|대영|글로벌|안\s*들어도', r.q)
+            or english_rules.opic_grades(r.said)
+        )
         and 'RU.ENGLISH' in r.kg.nodes
         and not any(str(n).startswith(('RU.ENGLISH', 'COND.ENGLISH')) for n in r.sel.get('nodes') or [])
         and '졸업' not in r.q
@@ -1628,6 +1631,7 @@ def write_plans(kg, user, sel, said, judged=None):
     user = area_rules.marked_pick(kg, user, sel, q)
     user = english_rules.english_test(kg, user, sel, q)
     user = english_rules.both_english(kg, user, sel, said)
+    user = english_rules.opic(kg, user, sel, said)
     return after_answer.firm(user, sel)
 
 

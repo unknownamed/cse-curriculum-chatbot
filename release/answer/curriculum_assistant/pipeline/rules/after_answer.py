@@ -388,12 +388,13 @@ def no_field_name(answer):
 
 
 USUAL_ENGLISH_NOTE = {
+    'OPIc 등급': 'OPIc 등급의 높고 낮음은 시험의 일반적인 등급 순서로 본 것이고 교육과정 자료에는 기준 등급(IM1)만 적혀 있으니 학과에 확인하세요.',
     '택1 둘': '더 들은 대학영어 학점을 교양 잔여학점으로 세는 것은 일반적인 기준이고 교육과정 자료에 직접 적혀 있지 않으니 학과에 확인하세요.'
 }
 
 
 def english_note(answer, sel, user):
-    """컴퓨터공학과를 이공계열로 봤거나 택1 영역의 과목을 둘 다 센 답에, 학과에 확인하라는 말을 붙인다."""
+    """컴퓨터공학과를 이공계열로 봤거나, 택1 영역의 과목을 둘 다 셌거나, OPIc 등급을 견준 답에 학과에 확인하라는 말을 붙인다."""
     if (
         answer
         and sel.get('계열을 보통으로 봄')
@@ -402,6 +403,8 @@ def english_note(answer, sel, user):
         and not _says_ask_office(answer)
     ):
         return answer.rstrip() + '\n\n' + USUAL_NOTES['계열']
+    if answer and sel.get('OPIc 등급을 견줌') and re.search(r'OPIc|오픽', answer) and not _says_ask_office(answer):
+        return answer.rstrip() + '\n\n' + USUAL_ENGLISH_NOTE['OPIc 등급']
     if (
         not answer
         or not re.search(
