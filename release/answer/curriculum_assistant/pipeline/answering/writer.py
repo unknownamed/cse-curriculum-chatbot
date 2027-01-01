@@ -111,11 +111,6 @@ def withheld_text(problems):
     return TOO_LONG_TEXT if any(p['kind'] == 'WRITER_OUTPUT_LIMIT_REACHED' for p in problems) else WITHHELD_TEXT
 
 
-def listing(raw, groups):
-    """작성 모델이 프로그램이 보여 줄 수 있는 전체 목록을 직접 옮겨 쓰고 있었는가: 목록의 과목 이름이 10개 이상 나왔다."""
-    return sum(name.rpartition('(')[0] in raw for names in groups.values() for name in names if '(' in name) >= 10
-
-
 _CITATION = re.compile(r'출처\s*[:：]|제\s*\d+\s*조|\d+\s*쪽')
 _WORD = re.compile(r'[A-Za-z][A-Za-z\-]{3,}')  # 네 글자부터. 'AI'·'PDF' 같은 짧은 약어는 풀이가 아니다
 
@@ -265,15 +260,19 @@ def catalog_option(user, selection, route, row_limit):
 
 
 def offer_catalog(request, own=False):
-    """전체 목록을 프로그램이 보여 줄 수 있는 질문의 요청에, 목록 대신 '전체목록표시'만 쓰는 출력 형식을 넣는다. own: 이수 내역이 함께 있어 본인 기록으로 답할 길도 연다."""
+    """전체 목록을 프로그램이 보여 줄 수 있는 질문의 요청에, 목록은 쓰지 않고 그 앞에 둘 답만 쓰는 출력 형식을 넣는다. own: 이수 내역이 함께 있어 본인 기록으로 답할 길도 연다."""
+    lead = {'답변': {'type': 'string'}} if not own else {}
     request['format'] = {
         'type': 'object',
         'additionalProperties': False,
-        'required': ['전체목록표시'],
-        'properties': {'전체목록표시': {'const': True}},
+        'required': [*lead, '전체목록표시'],
+        'properties': {**lead, '전체목록표시': {'const': True}},
     }
     data = json.loads(request['messages'][-1]['content'])
-    data['표시 방식'] = '해석된 조회 범위의 전체 과목 목록은 조회 결과로 표시한다.'
+    data['표시 방식'] = (
+        '해석된 조회 범위의 전체 과목 목록은 답변 바로 뒤에 조회 결과로 표시한다. 답변에는 그 목록을 옮겨 적지 않는다. '
+        '질문이 무엇을 얼마나 들어야 하는지, 무엇이 필수이고 무엇을 고르는지를 물었으면 답변에 그 답을 쓰고, 목록만 물었으면 답변을 빈 문자열로 둔다.'
+    )
     if own:  # 이수 내역이 함께 있으면 본인 기록으로 답할 길도 연다
         request['format'] = {
             'anyOf': [
@@ -293,11 +292,11 @@ def offer_catalog(request, own=False):
 
 
 def catalog_choice(raw):
-    """offer_catalog 형식으로 받은 글 → (답, 프로그램이 목록을 보여 주는가, 문제 목록)."""
+    """offer_catalog 형식으로 받은 글 → (답 또는 목록 앞에 둘 답, 프로그램이 목록을 보여 주는가, 문제 목록)."""
     try:
         value = json.loads(raw)
-        if isinstance(value, dict) and set(value) == {'전체목록표시'} and value['전체목록표시'] is True:
-            return '', True, []
+        if isinstance(value, dict) and value.get('전체목록표시') is True and set(value) <= {'답변', '전체목록표시'}:
+            return str(value.get('답변') or '').strip(), True, []  # 앞에 둘 답(없으면 빈 글)과 목록
         if (
             not isinstance(value, dict)
             or set(value) != {'답변'}

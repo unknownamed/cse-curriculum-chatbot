@@ -55,7 +55,7 @@ def _write(service, turn, request):
     raw, cut = result.content.strip(), result.metrics.get('done_reason') == 'length'
     turn.answer, listed, problems, cut = _read(turn, request, raw, cut)
     if not listed:
-        turn.answer = _readable(service, turn, turn.answer)
+        turn.answer = after_answer.recounted(service.kg, _readable(service, turn, turn.answer))
         if not problems:
             problems = _problems(
                 service, turn, turn.answer, turn.selection.get('쓸 값과 계산') if request.values_first else None
@@ -63,7 +63,7 @@ def _write(service, turn, request):
     elif request.own_list:
         turn.answer = course_lists.show(request.own_list)
     elif not problems:
-        turn.answer = '\n\n'.join('**' + group + '**  \n' + ', '.join(names) for group, names in turn.catalog.items())
+        turn.answer = _with_list(service, turn, turn.answer)
     if cut:
         problems.append({'kind': 'WRITER_OUTPUT_LIMIT_REACHED'})
     turn.model_calls.append({'stage': writer.STAGE, 'metrics': result.metrics})
@@ -80,11 +80,20 @@ def _write(service, turn, request):
     return problems, listed
 
 
+def _with_list(service, turn, lead):
+    """모델이 쓴 앞부분(물은 것의 결론) 뒤에 프로그램의 전체 목록을 붙인다. 앞부분에 자료와 다른 값이 있으면 목록만 보여 준다."""
+    lead = _readable(service, turn, lead) if lead else ''
+    if lead and any(p['kind'] in WITHHOLD for p in _problems(service, turn, lead, None)):
+        lead = ''
+    groups = ['**' + group + '**  \n' + ', '.join(names) for group, names in turn.catalog.items()]
+    return '\n\n'.join([lead, *groups] if lead else groups)
+
+
 def _read(turn, request, raw, cut):
     """모델이 쓴 글 → (답, 프로그램이 목록을 대신 보여 주는가, 문제, 길이 한도에서 끊겼는가)"""
     answer, listed, problems = writer.catalog_choice(raw) if turn.catalog else (raw, False, [])
-    if turn.catalog and cut and not turn.about_me and writer.listing(raw, turn.catalog):
-        return '', True, [], False  # 목록을 직접 옮겨 쓰다 끊겼으면 프로그램이 보여 준다
+    if turn.catalog and cut and not turn.about_me:
+        return '', True, [], False  # 목록을 직접 옮겨 쓰다 끊겼으면 프로그램이 목록만 보여 준다
     if request.values_first:
         turn.selection['쓸 값과 계산'], answer, problems = values_first.parse(raw)
     if request.own_list and cut and course_lists.copying(raw, request.own_list):

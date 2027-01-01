@@ -84,6 +84,50 @@ def without_wrong_line(answer, withheld, recheck):
     return re.sub(r'\n{3,}', '\n\n', out).strip()
 
 
+_ITEM = re.compile(r'\s*(?:[-*•]|\d+[.)])\s+(\S.*)')
+_COUNT = r'(?<![\d.])%s(?=\s*(?:개\s*)?(?:과목|개))'
+
+
+@base_only(unchanged(1))
+def recounted(kg, answer):
+    """한 영역의 과목을 빠짐없이 적고 제목의 개수만 잘못 세었으면('전공선택 (35과목)' 아래 34과목) 적은 과목 수로 바로잡는다."""
+    if not re.search(_COUNT % r'\d+', answer):
+        return answer
+    from ..knowledge.evidence_expander import area_courses
+
+    lines, areas = answer.split('\n'), None
+    for head, line in enumerate(lines):
+        said = re.findall(_COUNT % r'\d+', line)
+        items = _items_under(lines, head + 1) if said else []
+        if len(items) < 5 or str(len(items)) in said:
+            continue
+        if areas is None:
+            names = {nid: node['name'] for nid, node in kg.nodes.items() if node['kind'] == '과목'}
+            areas = [
+                {names[c] for c in area_courses(kg, nid) if c in names}
+                for nid, node in kg.nodes.items()
+                if node['kind'] == '영역'
+            ]
+        listed = {max((n for n in set().union(*areas) if item.startswith(n)), key=len, default=item) for item in items}
+        wrong = [n for n in said if 0 < abs(int(n) - len(items)) <= 3]
+        if len(wrong) == 1 and len(listed) == len(items) and listed in areas:
+            for k in range(head + 1):  # 제목과 그 앞의 첫 문장
+                lines[k] = re.sub(_COUNT % wrong[0], str(len(items)), lines[k])
+    return '\n'.join(lines)
+
+
+def _items_under(lines, start):
+    """제목 바로 아래에 이어진 목록의 글들(굵게·코드 표시는 뺌)."""
+    found = []
+    for line in lines[start:]:
+        item = _ITEM.match(line)
+        if item:
+            found.append(re.sub(r'[*`]', '', item[1]).strip())
+        elif line.strip() or found:
+            break
+    return found
+
+
 def _cut_sentence(text, wrong):
     """글에서 틀린 문장을 뺀다. 줄에 남는 말이 거의 없으면 줄째 뺀다. 못 찾거나 첫 줄이면 None."""
     at = text.find(wrong[:100])
