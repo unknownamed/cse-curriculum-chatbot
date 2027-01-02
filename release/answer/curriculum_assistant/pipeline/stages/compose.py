@@ -208,6 +208,7 @@ def _apply_rules(service, turn):
     kg, sel, said = service.kg, turn.selection, turn.said
     grouped = _add_said_courses(kg, turn) if turn.route in (*ANSWERED, 'CLARIFY') else True
     nothing_asked = sel.get('묻는 것이 없는 말')
+    sel['성적표의 입학연도'] = ((turn.student_state or {}).get('transcript') or {}).get('admission_year')
     if (turn.route in (*ANSWERED, 'NO_EVIDENCE') or nothing_asked) and turn.attempts[-1]['contract_error'] is None:
         turn.note = _by_question_type(kg, turn, sel, said, nothing_asked)
         if sel.get('고침'):  # 프로그램이 답을 정했으면 전체 과목 목록을 대신 보여 주지 않는다
@@ -234,7 +235,8 @@ def _by_question_type(kg, turn, sel, said, nothing_asked):
     note = order.write_fillings(kg, note, sel, said, grad)
     note = order.write_short(kg, note, sel, said, grad)
     note = order.write_pointed(kg, note, sel, said, grad)
-    return order.write_by_reading(kg, note, sel, said, grad)
+    note = order.write_by_reading(kg, note, sel, said, grad)
+    return order.write_last(kg, note, sel, said, grad)
 
 
 def _fit(service, turn):

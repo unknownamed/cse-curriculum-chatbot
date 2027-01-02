@@ -235,10 +235,11 @@ def _sum_text(kg, judged, state, requirement, now):
     if not state.passing or not (state.courses or state.unnamed):
         return '성적표에서 이미 딴 %s학점에 %s을 더한 값' % (now, state.text())
     passed = requirement_rows(judged_then(kg, judged, Carried(passing=True))).get(requirement)
-    more = Carried(courses=state.courses, unnamed=state.unnamed, dropped=state.dropped)
-    return '성적표에서 이미 딴 %s학점, 지금 듣는 과목을 모두 통과하면 %s학점, 거기에 %s을 더한 값' % (
+    more = Carried(courses=state.courses, unnamed=state.unnamed)
+    return '성적표에서 이미 딴 %s학점, 지금 듣는 과목을 모두 통과하면 %s학점, 거기에%s %s을 더한 값' % (
         now,
         _credits(passed),
+        '서 %s 학점을 빼고' % ', '.join(state.dropped) if state.dropped else '',
         more.text(),
     )
 

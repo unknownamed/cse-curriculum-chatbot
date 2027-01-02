@@ -1380,6 +1380,8 @@ def _marks_required(course, kinds):
 
 def trait_had(kg, user, sel, said, judged):
     """'나 그 능력이 주인 과목 또 뭐 들었어' — 전공능력 등으로 조회한 과목을 이수 여부로 나눠, 물은 쪽을 답에 넣는다."""
+    from . import field_rules
+
     q = str(said[-1])
     asked = user.get('물은 항목') if isinstance(user.get('물은 항목'), dict) else {}
     if (
@@ -1405,6 +1407,8 @@ def trait_had(kg, user, sel, said, judged):
     condition = str(sel.get('cypher_meaning') or '조회한 조건에 맞는 과목').strip()
     not_taken = bool(_NOT_HAD.search(q))
     names = by_state.get('아직 이수하지 않음' if not_taken else '이수함') or []
+    if not names and not not_taken and field_rules.asks_field(sel):
+        return user  # 이름에 그 낱말이 든 과목만 조회한 것이라 '없음'이 아닐 수 있다 — field_rules.by_field가 답한다
     return answer_with(
         user,
         '%s — 이 가운데 %s' % (condition, '이수하지 않은 과목' if not_taken else '이수한 과목'),

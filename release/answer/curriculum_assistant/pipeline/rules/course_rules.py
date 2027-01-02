@@ -2365,7 +2365,7 @@ def class_arranged(kg, user, sel, said, judged):
     """'그 수업 이번 학기에 몇 분반 열려요?' — 분반·정원·강의실·요일은 자료에 없다고 답한다. 개설 학기로 바꿔 답하거나 수를 지어내던 것."""
     q = said[-1]
     asked = [name for name, pattern in _CLASS_ARRANGED if re.search(pattern, q)]
-    if not asked or len(flat(q)) > 40 or re.search(r'학년\s*정원|입학', q):
+    if not asked or len(flat(q)) > 40 or re.search(r'학년\s*정원|입학', q) or re.search(r'대체|대신', str(sel.get('question_resolved') or '')):
         return user
     courses = courses_named_or_short(kg, q) or [
         by_name(kg)[m['언급']]
@@ -2435,3 +2435,93 @@ def why_zero(kg, user, sel, said, judged):
         '%s이 왜 0학점인지 묻는다' % course['name'],
         편성='%s, %s' % (kind_of(course), opens_text(course)),
     )
+
+
+# 풀이에서 읽는 꼴: '고급자료구조를 내년 1학기에 다시 수강할 수 있는지', '운영체제를 4학년 2학기에 이수해도 늦지 않은지'
+_MOVE_ASKED = re.compile(
+    r'(?:(?P<grade>[1-4])\s*학년\s*)?(?<!\d)(?P<term>[12])\s*학기(?:\([^)]*\))?(?:로|에)(?:도)?\s+(?!(?:편성된|개설된|배정된|배치된|개설되는|편성되는|열리는)\s)'
+    r'[^.]{0,30}?(?:옮|미루|미뤄|보내|넘기|넘겨|당기|당겨|변경|수강|이수|들|개설|편성|열리)'
+    r'[^.]{0,30}?(?:있는지|되는지|가능한지|괜찮은지|않은지|않는지|열리는지|허용|가능\s*여부)'
+)
+_FROM_TERM = re.compile(r'([1-4])\s*학년\s*([12])\s*학기')
+_MOVED = re.compile(r'(?<!\d)(?P<term>[12])\s*학기(?:로|에)\s*(?:미루|미뤄|옮기|옮겨(?![질지])|당기|당겨|땡기|땡겨|늦추|늦춰|빼)')
+_MOVES = re.compile(r'미루|미뤄|미룰|넘기|넘겨|넘길|옮기|옮겨|옮길|당기|당겨|당길|땡기|땡겨|늦')
+
+
+def moved_term(kg, user, sel, said, judged=None):
+    """'3-1에 네 개요? 하나만 2학기로 미루면 안 되나요?', '운영체제를 4학년 2학기에 들으면 늦나요?' — 말한 전공 과목이 그 학기에 열리는지."""
+    q, reading = said[-1], str(sel.get('question_resolved') or '')
+    move, grade = _MOVED.search(q), None
+    if not move or re.search(r'[1-4]\s*학년', q[: move.end()]):
+        move = _MOVE_ASKED.search(reading)
+        grade = move and move['grade']
+    if (
+        not move
+        or sel.get('route') not in ('LOOKUP', 'PERSONAL', 'NO_EVIDENCE')
+        or re.search(r'계절|교양|(?:과목|수업)이\s*있는지|어떤|무엇|무슨|목록|몇', reading)
+    ):
+        return user
+    courses = [c for c in _courses_to_move(kg, sel, q, reading, move) if _in_one_grade(c)]
+    if not 0 < len(courses) <= 8:
+        return user
+    term = move['term']
+    closed = [c for c in courses if term not in _terms_printed(c)]
+    opened = [c for c in courses if term in _terms_printed(c)]
+    if opened and move.re is _MOVE_ASKED and (
+        not grade or len(courses) > 1 or not _open_case_asked(q, reading, opened[0], grade)
+    ):
+        return user  # '객체지향은 2학기에도 열려?'는 편성표 그대로 답하면 된다
+    parts = []
+    if closed:
+        other = '2' if term == '1' else '1'
+        parts.append(
+            '안 됨 — %s: 편성표에서 %s학기에만 열려 %s학기에는 들을 수 없음. 미루면 그다음에 열리는 %s학기에 들어야 함'
+            % ('·'.join(c['name'] for c in closed), other, term, other)
+        )
+    if opened and grade:
+        c = opened[0]
+        parts.append(
+            '들을 수 있음 — %s: 편성은 %s학년 %s학기이고 %s학기에 열리는 과목이라 %s학년 %s학기에도 개설 학기가 맞음'
+            % (c['name'], _grade_of(c), '·'.join(_terms_printed(c)), term, grade, term)
+        )
+    elif opened:
+        parts.append('들을 수 있음 — %s: 편성표에서 %s학기에도 열림' % ('·'.join(c['name'] for c in opened), term))
+    return answer_with(
+        user,
+        '말한 학기에 열리는지',
+        '. '.join(parts),
+        '과목을 %s학기에 들을 수 있는지 묻는다' % term,
+        자료에_없는_것='편성된 학년이 아닌 해에 듣는 것을 막는 규정도, 된다고 정한 규정도 없음',
+    )
+
+
+def _in_one_grade(course):
+    """편성 학년과 학기가 하나로 정해진 전공 과목인가."""
+    return (
+        kind_of(course).startswith('전공')
+        and re.fullmatch(r'[1-4]', _grade_of(course))
+        and re.fullmatch(r'[12](?:,[12])?', str(course['attrs'].get('term') or ''))
+    )
+
+
+def _courses_to_move(kg, sel, q, reading, move):
+    """옮겨 들으려는 과목: 풀이나 질문이 이름을 댄 것, '3학년 1학기에 편성된 전공필수 과목 중 하나', 방금 조회한 과목의 차례로 찾는다."""
+    named = courses_in_order(kg, reading) if move.re is _MOVE_ASKED else []
+    named = named or courses_in_order(kg, q) or [kg.courses[c] for c in sel.get('courses') or [] if c in kg.courses]
+    if named:
+        return named
+    at = _FROM_TERM.search(reading[: move.start()] if move.re is _MOVE_ASKED else reading)
+    if at and '전공' in reading:
+        kind = '전공필수' if '필수' in reading else '전공'
+        return [
+            c
+            for c in kg.courses.values()
+            if (_grade_of(c), str(c['attrs'].get('term'))) == at.groups() and kind_of(c).startswith(kind)
+        ]
+    codes = (sel.get('cypher_result') or {}).get('전체 과목코드') or []
+    return [kg.courses[c] for c in codes if c in kg.courses] if move.re is _MOVED else []
+
+
+def _open_case_asked(q, reading, course, grade):
+    """그 학기에 열리는 과목을 편성된 학년이 아닌 때에 들어도 되는지 물은 것인가. '2학기에 이수하면 졸업 요건이 충족되는지'는 요건을 다시 세어야 하는 말이다."""
+    return _grade_of(course) != grade and (bool(_MOVES.search(q)) or not re.search(r'충족|졸업|학점', reading))

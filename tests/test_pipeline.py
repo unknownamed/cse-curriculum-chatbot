@@ -99,6 +99,15 @@ class AnswerFlowTest(unittest.TestCase):
         reply, _ = ask(question, picked, '학기당 14.5학점씩 이수하면 됩니다.')
         self.assertTrue(reply['answer_generation']['answer_withheld'])
 
+    def test_course_moved_to_other_term(self):
+        """과목을 다른 학기에 들어도 되는지 물으면 편성표의 개설 학기로 정한 답이 작성 입력에 들어간다."""
+        picked = selection(question_resolved='알고리즘을 3학년 2학기에 수강할 수 있는지 묻는다.', mentions=['알고리즘'])
+        _, model = ask('알고리즘을 3학년 2학기로 미뤄도 돼요?', picked, '알고리즘은 1학기에만 열립니다.')
+        self.assertIn('안 됨 — 알고리즘: 편성표에서 1학기에만 열려', str(model.requests[1]))
+        picked = selection(question_resolved='알고리즘을 4학년 1학기에 수강할 수 있는지 묻는다.', mentions=['알고리즘'])
+        _, model = ask('알고리즘을 4학년 1학기로 미뤄도 돼요?', picked, '알고리즘은 1학기에 열립니다.')
+        self.assertIn('들을 수 있음 — 알고리즘', str(model.requests[1]))
+
     def test_broken_selection_does_not_crash(self):
         reply, _ = ask(self.QUESTION, '깨진 출력', '무엇이 궁금한지 조금 더 알려 주세요.')
         self.assertEqual(reply['answer_status'], 'CLARIFICATION_ASKED')

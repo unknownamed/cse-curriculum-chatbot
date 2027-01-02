@@ -122,7 +122,7 @@ def fill(kg, sel, wide=False):
         return False
     text = sel.get('question_resolved') or ''
     courses = _courses_named(kg, text)
-    top = _best(_scores_wide(kg, sel, text) if wide else _scores(kg, text), 0.6)
+    top = _best(_scores_wide(kg, sel, text) if wide else _scores(kg, text) or _scores_named(kg, text), 0.6)
     if not courses and not top:
         return False
     sel['courses'] = list(dict.fromkeys(list(sel.get('courses') or []) + courses[:3]))
@@ -145,17 +145,23 @@ def _scores(kg, text):
 
 
 def _scores_wide(kg, sel, text):
-    """과목 목록만 청한 질문이면 이름이 통째로 나온 항목을 먼저 친다."""
+    """이름이 통째로 나온 항목을 먼저 친다. 띄어쓰기는 보지 않는다('졸업 후 진출 분야' = '졸업 후 진출분야')."""
     rows, count = _wide_index(kg)
-    only_list = sel.get('list_courses') and not sel.get('cypher')
+    flat = _flat(text)
     score = {}
     for i, words, whole in rows:
         weight = _weight([w for w in words if w in text], count, len(rows))
-        if only_list and whole and whole in _flat(text):
+        if whole and whole in flat:
             weight += NEED
         if weight >= NEED:
             score[i] = weight
     return score
+
+
+def _scores_named(kg, text):
+    """이름이 통째로 나온 항목들(설명·규정 …)."""
+    flat = _flat(text)
+    return {i: NEED + len(whole) for i, _words, whole in _wide_index(kg)[0] if whole and whole in flat}
 
 
 def by_area(kg, sel):
@@ -298,7 +304,8 @@ def nicknamed(kg, sel, utterance):
     from .confirmation import VAGUE
 
     lost = [m.get('언급') for m in sel.get('unresolved_mentions') or [] if isinstance(m, dict) and m.get('언급')]
-    if not lost or sel.get('route') not in ('LOOKUP', 'NO_EVIDENCE', 'CLARIFY'):
+    misread = sel.get('route') == 'OUT_OF_SCOPE' and sel.get('풀이에서 뺀 신분')  # 이름을 다른 전공유형으로 읽어 범위 밖으로 돌린 것
+    if not lost or not misread and sel.get('route') not in ('LOOKUP', 'NO_EVIDENCE', 'CLARIFY'):
         return False
     for name in lost:
         flat, stem = _flat(name), _flat(VAGUE.sub('', str(name)))
@@ -306,7 +313,7 @@ def nicknamed(kg, sel, utterance):
             value: ids
             for value, ids in _value_index(kg).items()
             # 앞부분으로 찾는 것은 이름 길이의 값만 — '기초 어쩌고'가 긴 규정 문구에 걸리지 않게
-            if value == flat or (stem != flat and len(stem) >= 2 and len(value) <= 8 and value.startswith(stem))
+            if value == flat or not misread and (stem != flat and len(stem) >= 2 and len(value) <= 8 and value.startswith(stem))
         }
         if len(hit) != 1:
             continue

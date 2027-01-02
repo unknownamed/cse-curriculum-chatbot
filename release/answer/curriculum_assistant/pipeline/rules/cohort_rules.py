@@ -1314,3 +1314,78 @@ def _measures_for(kg, year):
 def _only_in_first(first, second):
     """앞에만 있는 조치의 이름을 이은 글. 없으면 '없음'."""
     return '; '.join(name for i, name in first.items() if i not in second) or '없음'
+
+
+_COMPARES = re.compile(r'똑같|동일|만큼|같[아은나네]|마찬가지|다르|달라|다른|차이|덜|더\s*(?:많|적|들|해)|적[어은게]|많[아은이]|보다|비해|(?:저|나|우리|저희)도')
+_MEASURED = (
+    ('전공필수', r'전공\s*필수|전필'),
+    ('전공선택', r'전공\s*선택|전선'),
+    ('교양', r'교양'),
+    ('전공', r'전공(?!\s*(?:필수|선택))'),
+)
+
+
+def credits_compared(kg, user, sel, said, judged):
+    """'친구가 22학번인데 교양 26학점만 들으면 된대요. 저도 그런가요?' — 다른 학번과 본인 학번의 교양·전공 기준 학점을 견주어 답한다."""
+    from .shared import required_credits
+
+    q, now = said[-1], kg.curriculum['연도']
+    reading = str(sel.get('question_resolved') or '')
+    about = '%s %s' % (q, reading)
+    own = (judged[0].get('범위') or {}).get('입학연도') if judged else sel.get('성적표의 입학연도')
+    own = own or next((y for t in reversed(said) for y in _own_cohort(t)), None)
+    others = [y for y in dict.fromkeys(_said_cohorts(about)) if y != own]
+    if (
+        not own
+        or len(others) != 1
+        or not _COMPARES.search(q)
+        and not (_COMPARES.search(reading) and re.search(r'(?:나|내|저|제|우리|저희)(?:랑|와|하고|보다|는|도|가)|본인|질문자', about))
+        or re.search(r'과목|영역|심층|대영|영어|해제|경과|부전공|복수|편입|전과', about)
+        or re.search(r'다시|미안|정정|잘못|아니(?!면)|내\s*건', q)
+    ):
+        return user
+    kinds = [name for name, pattern in _MEASURED if re.search(pattern, q) or re.search(pattern, reading)]
+    if {'전공필수', '전공선택'} <= set(kinds) and '전공' not in kinds:
+        kinds.append('전공')
+    if not kinds:
+        return user
+
+    def credits(year):
+        if year == now:
+            return {k: int(v) for k, v in required_credits(kg).items() if k}, '%d학번' % year
+        found = _credits_of_cohort(kg, year)
+        return (found[1], '%d학번(19쪽 %s 교육과정)' % (year, found[0])) if found else (None, None)
+
+    (theirs, their_name), (mine, my_name) = credits(others[0]), credits(own)
+    if not theirs or not mine:
+        return user
+
+    def value(one, kind):
+        if kind != '전공':
+            return one.get(kind), '%s %s학점 이상' % (kind, one.get(kind))
+        total = (one.get('전공필수') or 0) + (one.get('전공선택') or 0)
+        return total, '전공필수 %s + 전공선택 %s = 전공 %d학점' % (one.get('전공필수'), one.get('전공선택'), total)
+
+    lines = []
+    for kind in kinds:
+        (a, their_text), (b, my_text) = value(theirs, kind), value(mine, kind)
+        same = '같음' if a == b else '%d학번이 %d학점 %s' % (others[0], abs(a - b), '적음' if a < b else '많음')
+        lines.append('%s: %s — %s은 %s, 본인 %s은 %s' % (kind, same, their_name, their_text, my_name, my_text))
+    return answer_with(
+        user,
+        '%d학번과 본인 %d학번의 기준 학점을 견준 것' % (others[0], own),
+        '. '.join(lines),
+        '다른 학번의 기준이 본인(%d학번)에게도 같은지 묻는다. 같은지 다른지와 두 학번의 학점을 모두 쓴다' % own,
+    )
+
+
+def _own_cohort(text):
+    """본인이 밝힌 학번 — '저 26학번인데', '26학번이에요'. 친구·선배의 학번은 아니다."""
+    out = []
+    for m in re.finditer(r'(?<!\d)(?:20)?([0-2]\d)\s*학번', str(text)):
+        before = str(text)[max(0, m.start() - 12) : m.start()]
+        if not re.search(r'친구|선배|동기|후배|언니|오빠|누나|형|동생|걔|애', before) and re.match(
+            r'\s*(?:컴|단일|신입|입학|인데|이에요|예요|이야|이다|이고|입니다|임|이라)', str(text)[m.end() :]
+        ):
+            out.append(2000 + int(m[1]))
+    return out

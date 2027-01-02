@@ -21,6 +21,7 @@ from . import (
     course_rules,
     credit_rules,
     english_rules,
+    field_rules,
     follow_up_rules,
     older_cohort_rules,
     pace_rules,
@@ -1764,7 +1765,8 @@ def write_short(kg, user, sel, said, judged=None):
 
 # 성적표를 넣은 대화의 이어 묻는 말과 이전 학번의 경과조치. POINTED_RULES보다 먼저 본다
 RECORD_RULES = (
-    older_cohort_rules.RULES
+    (cohort_rules.credits_compared,)
+    + older_cohort_rules.RULES
     + pace_rules.RULES
     + carried_rules.RULES
     + record_follow_up_rules.RULES
@@ -1804,6 +1806,25 @@ def write_by_reading(kg, user, sel, said, judged=None):
         return user
     rules = _SAME_IN_READING if re.search(r'왜|이유|까닭', said[-1]) else _SAME_IN_READING[1:]
     user, rule = _first_change(rules, kg, user, sel, [*said[:-1], reading], judged)
+    if rule:
+        sel['고침'] = rule.__name__
+    return user
+
+
+LAST_RULES = (
+    course_rules.moved_term,
+    cohort_rules.credits_compared,
+    field_rules.by_field,
+)
+
+
+@base_only(unchanged(1))
+@guarded(2)
+def write_last(kg, user, sel, said, judged=None):
+    """앞의 어느 규칙도 답을 정하지 않은 질문에서, 자료에 있는 것을 없다고 답하기 쉬운 물음의 값을 넣는다."""
+    if sel.get('고침') or sel.get('route') in NOT_ACADEMIC or not isinstance(user, dict):
+        return user
+    user, rule = _first_change(LAST_RULES, kg, user, sel, [str(x) for x in said or ['']], judged)
     if rule:
         sel['고침'] = rule.__name__
     return user

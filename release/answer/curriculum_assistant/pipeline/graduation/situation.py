@@ -54,7 +54,7 @@ def _flat(text):
 # ── 풀이에서 읽기 ──
 
 _TAKE = r'(?:이수|수강|통과|합격|취득|들(?:으|었|을|어|은|는)|듣|더하|더해|추가|포함|채우|넣)(?!\s*해야|\s*하여야|어야)'
-_DROP = r'(?:제외|빼|뺀|뺄|미통과|미이수|낙제|탈락|철회|취소|떨어|불합격|(?<![A-Za-z])F\s*(?:로|가\s*(?:되|나))|통과하지\s*못|이수하지\s*(?:않|못))'
+_DROP = r'(?:제외|빼|뺀|뺄|미통과|미이수|낙제|탈락|철회|취소|떨어|불합격|(?<![A-Za-z])F\s*(?:로|가\s*(?:되|나)|이고|인\s*(?:채|상태|경우)|(?:라고\s*)?가정)|통과하지\s*못|이수하지\s*(?:않|못))'
 # 가정 절의 끝: '…을 모두 이수하면', '…를 더 들었을 때', '…를 이수했다고 가정할 때', '…를 이수해도'
 _CLAUSE = re.compile(
     r'(?:%s|%s)[가-힣\s]{0,12}?(?:면|때|경우|가정[가-힣]*|해도|들어도|대도|상(?:태|황)에서)(?=[\s,.?은는에도]|$)'
@@ -131,6 +131,30 @@ def unnamed_in(text):
 _INSTEAD = re.compile(r'\s*(?:\([^)]*\)\s*)?(?:과목|을|를|이|가|은|는)?\s*(?:대신|말고|아니라|아닌)')
 
 
+# 가정의 배경을 말한 절의 끝: '데이타통신 대체가 불가한 상황에서,', '운영체제가 열리지 않으므로'. 이 앞의 과목은 들었다고 치는 과목이 아니다
+_BACKGROUND = re.compile(
+    r'(?:상황|상태|조건)(?:에서|이므로|이라서?|이니|인데)|때문에|(?:므로|(?<!에)서|지만|[은는던인한]데|으니|니까)\s*,'
+)
+
+
+# '운영체제 수강이 어려워서', '운영체제를 들을 수 없으면', '운영체제를 못 들으면' — 들었다고 친 것이 아니다
+_CANNOT_AFTER = re.compile(
+    r'[가-힣]{0,3}?\s*(?:이|가|을|를|은|는)?\s*(?:하지|지|할\s*수|수|하기|기)?\s*(?:가|는|도|조차)?\s*(?:못|않|없|불가|어려|어렵|힘들|안\s*[되돼될])'
+)
+_CANNOT_BEFORE = re.compile(r'(?:못|안)\s*$')
+
+
+def _cannot_take(text, verb):
+    """이 동사가 못 듣는다는 말인가."""
+    return bool(_CANNOT_AFTER.match(text[verb.end() :]) or _CANNOT_BEFORE.search(text[: verb.start()]))
+
+
+def _after_background(text):
+    """동사 앞의 글에서 배경을 말한 절을 뺀 것."""
+    ends = [m.end() for m in _BACKGROUND.finditer(text)]
+    return text[ends[-1] :] if ends else text
+
+
 def read(kg, reading, spoken=()):
     """풀이 한 문장의 상황. 가정한 말이 없으면 빈 Situation."""
     text = clause(reading)
@@ -139,7 +163,10 @@ def read(kg, reading, spoken=()):
         return out
     begin = 0
     for m in re.finditer(r'(?P<drop>%s)|%s' % (_DROP, _TAKE), text):
-        names = [n for n in names_in(kg, text[begin : m.start()], spoken) if n not in out.adding + out.dropping]
+        if not m['drop'] and _cannot_take(text, m):
+            begin = m.end()
+            continue
+        names = [n for n in names_in(kg, _after_background(text[begin : m.start()]), spoken) if n not in out.adding + out.dropping]
         out.instead += [n for n in names if _INSTEAD.match(text[text.find(n, begin) + len(n) :])]
         names = [n for n in names if n not in out.instead]
         (out.dropping if m['drop'] else out.adding).extend(names)
